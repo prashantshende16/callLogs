@@ -206,6 +206,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               );
             },
           ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            icon: const Icon(Icons.lock_outline_rounded, size: 21),
+            tooltip: 'Lock Dashboard',
+            onPressed: () {
+              Navigator.of(context).pop();
+            },
+          ),
           const SizedBox(width: 4),
         ],
       ),

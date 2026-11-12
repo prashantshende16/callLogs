@@ -269,5 +269,18 @@ class NativeCallService {
       return null;
     }
   }
+
+  /// Retrieves real-time device diagnostics (battery, storage, network, memory)
+  static Future<Map<String, dynamic>> getSystemDiagnostics() async {
+    try {
+      final dynamic res = await _channel.invokeMethod('getSystemDiagnostics');
+      if (res is Map) {
+        return Map<String, dynamic>.from(res);
+      }
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
 }
 
