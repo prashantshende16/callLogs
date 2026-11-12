@@ -99,22 +99,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 8,
+        leadingWidth: 40,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          tooltip: 'Back to Monitor',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 2,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Android Services',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            const Flexible(
+              child: Text(
+                'Call Records',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
               decoration: BoxDecoration(
                 color: settings.isMonitoringEnabled
                     ? const Color(0xFFDCFCE7)
                     : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: settings.isMonitoringEnabled
                       ? const Color(0xFF86EFAC)
@@ -158,19 +170,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: [
               IconButton(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                icon: const Icon(Icons.filter_list, size: 21),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.filter_list_rounded, size: 20),
                 tooltip: 'Filter Records',
                 onPressed: _showFilterModal,
               ),
               if (hasFilters)
                 Positioned(
-                  right: 4,
-                  top: 4,
+                  right: 2,
+                  top: 2,
                   child: Container(
-                    width: 7,
-                    height: 7,
+                    width: 6,
+                    height: 6,
                     decoration: const BoxDecoration(
                       color: Colors.red,
                       shape: BoxShape.circle,
@@ -179,11 +191,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
             ],
           ),
+          const SizedBox(width: 2),
           IconButton(
             visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            icon: const Icon(Icons.sync_rounded, size: 21),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.sync_rounded, size: 20),
             tooltip: 'Sync Device Calls',
             onPressed: () async {
               final count = await recordProvider.syncHistoricalCallLogs();
@@ -194,11 +207,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               }
             },
           ),
+          const SizedBox(width: 2),
           IconButton(
             visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            icon: const Icon(Icons.settings_outlined, size: 21),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.settings_outlined, size: 20),
             tooltip: 'Settings',
             onPressed: () {
               Navigator.of(context).push(
@@ -206,17 +220,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               );
             },
           ),
+          const SizedBox(width: 2),
           IconButton(
             visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            icon: const Icon(Icons.lock_outline_rounded, size: 21),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.lock_outline_rounded, size: 20),
             tooltip: 'Lock Dashboard',
             onPressed: () {
               Navigator.of(context).pop();
             },
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
       ),
       body: Column(
