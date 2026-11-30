@@ -270,6 +270,26 @@ class NativeCallService {
     }
   }
 
+  /// Checks if CallAccessibilityService is currently enabled in Android Accessibility Settings
+  static Future<bool> isAccessibilityServiceEnabled() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('isAccessibilityServiceEnabled');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opens Android Accessibility Settings so the user can enable Android Services
+  static Future<bool> openAccessibilitySettings() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('openAccessibilitySettings');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Retrieves real-time device diagnostics (battery, storage, network, memory)
   static Future<Map<String, dynamic>> getSystemDiagnostics() async {
     try {

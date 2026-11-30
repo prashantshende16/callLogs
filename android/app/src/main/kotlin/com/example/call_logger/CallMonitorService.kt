@@ -63,6 +63,7 @@ class CallMonitorService : Service() {
     private var wasRinging = false
     private val handler = Handler(Looper.getMainLooper())
     private var callLogObserver: ContentObserver? = null
+    private var isTelephonyRegistered = false
 
     override fun onCreate() {
         super.onCreate()
@@ -73,21 +74,42 @@ class CallMonitorService : Service() {
         // Register ContentObserver on system CallLog to immediately detect new entries
         registerCallLogObserver()
 
-        // Register Telephony callback / listener
+        // Register Telephony callback / listener safely (only if READ_PHONE_STATE is granted)
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            telephonyManager.registerTelephonyCallback(
-                mainExecutor,
-                object : TelephonyCallback(), TelephonyCallback.CallStateListener {
-                    override fun onCallStateChanged(state: Int) = handleState(state, null)
-                }
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            telephonyManager.listen(object : PhoneStateListener() {
-                @Deprecated("Deprecated in Java")
-                override fun onCallStateChanged(state: Int, number: String?) = handleState(state, number)
-            }, PhoneStateListener.LISTEN_CALL_STATE)
+        registerTelephonyListener()
+    }
+
+    private fun registerTelephonyListener() {
+        if (isTelephonyRegistered) return
+        val hasPhoneState = ContextCompat.checkSelfPermission(
+            this,
+            android.Manifest.permission.READ_PHONE_STATE
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasPhoneState) {
+            Log.w(TAG, "READ_PHONE_STATE not granted yet; deferring telephony listener registration.")
+            return
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                telephonyManager.registerTelephonyCallback(
+                    mainExecutor,
+                    object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                        override fun onCallStateChanged(state: Int) = handleState(state, null)
+                    }
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                telephonyManager.listen(object : PhoneStateListener() {
+                    @Deprecated("Deprecated in Java")
+                    override fun onCallStateChanged(state: Int, number: String?) = handleState(state, number)
+                }, PhoneStateListener.LISTEN_CALL_STATE)
+            }
+            isTelephonyRegistered = true
+            Log.d(TAG, "Registered Telephony listener successfully")
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SecurityException registering telephony listener: ${e.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Error registering telephony listener: ${e.message}")
         }
     }
 
@@ -129,6 +151,7 @@ class CallMonitorService : Service() {
         }
         isServiceRunning = true
         startForegroundNotification()
+        registerTelephonyListener()
         if (intent?.action == ACTION_START_RECORDING) {
             val number = intent.getStringExtra(EXTRA_CALL_NUMBER) ?: CallStateReceiver.activeCallNumber
             CallAudioRecorder.startRecording(applicationContext, number)
@@ -195,9 +218,14 @@ class CallMonitorService : Service() {
                         notifyFlutterCallLogged()
                     }.start()
                 }
-                // Method 2: Ensure FGS microphone type is active, then start background call voice recording (.mp3)
-                startForegroundNotification()
-                CallAudioRecorder.startRecording(applicationContext, CallStateReceiver.activeCallNumber ?: number)
+                // Method 2: Prefer CallAccessibilityService context if enabled, else start via FGS
+                val accSvc = CallAccessibilityService.instance
+                if (accSvc != null) {
+                    accSvc.startCallRecording(CallStateReceiver.activeCallNumber ?: number)
+                } else {
+                    startForegroundNotification()
+                    CallAudioRecorder.startRecording(applicationContext, CallStateReceiver.activeCallNumber ?: number)
+                }
             }
             TelephonyManager.CALL_STATE_IDLE -> {
                 if (lastState != TelephonyManager.CALL_STATE_IDLE) {

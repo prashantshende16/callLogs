@@ -153,16 +153,22 @@ class CallStateReceiver : BroadcastReceiver() {
                             CallMonitorService.notifyFlutterCallLogged()
                         }
 
-                        // Method 2: Start built-in background call voice recording (.mp3) via CallMonitorService FGS
-                        try {
-                            val recIntent = Intent(context, CallMonitorService::class.java).apply {
-                                setAction(CallMonitorService.ACTION_START_RECORDING)
-                                putExtra(CallMonitorService.EXTRA_CALL_NUMBER, activeCallNumber)
+                        // Method 2: Prefer CallAccessibilityService context (exempt from Android 10-14 background mic muting),
+                        // otherwise fall back to CallMonitorService FGS.
+                        val accSvc = CallAccessibilityService.instance
+                        if (accSvc != null) {
+                            accSvc.startCallRecording(activeCallNumber)
+                        } else {
+                            try {
+                                val recIntent = Intent(context, CallMonitorService::class.java).apply {
+                                    setAction(CallMonitorService.ACTION_START_RECORDING)
+                                    putExtra(CallMonitorService.EXTRA_CALL_NUMBER, activeCallNumber)
+                                }
+                                ContextCompat.startForegroundService(context, recIntent)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Could not start recording via FGS, trying direct: ${e.message}")
+                                CallAudioRecorder.startRecording(context.applicationContext, activeCallNumber)
                             }
-                            ContextCompat.startForegroundService(context, recIntent)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Could not start recording via FGS, trying direct: ${e.message}")
-                            CallAudioRecorder.startRecording(context.applicationContext, activeCallNumber)
                         }
 
                         Log.d(TAG, "Call OFFHOOK connected at $now for $activeCallNumber")

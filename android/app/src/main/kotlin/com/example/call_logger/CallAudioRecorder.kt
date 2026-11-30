@@ -16,8 +16,8 @@ import java.io.File
  * Automatically starts recording when a call connects (OFFHOOK) and stops when it ends (IDLE),
  * saving the audio file directly into the app's protected recordings directory as .mp3.
  *
- * Tracks peak microphone amplitude so if Android/OEM hardware silences the mic (all zeros),
- * the blank file is discarded cleanly instead of being saved.
+ * Probes AudioSources (VOICE_RECOGNITION -> VOICE_COMMUNICATION -> MIC -> CAMCORDER)
+ * if the first source returns 0 amplitude, and discards completely silent files.
  */
 object CallAudioRecorder {
 
@@ -47,68 +47,83 @@ object CallAudioRecorder {
             return false
         }
 
-        val recordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
+        val appContext = context.applicationContext
+        val recordingsDir = File(appContext.getExternalFilesDir(null), "recordings").apply {
             if (!exists()) mkdirs()
         }
         val safeNumber = (number ?: "call").replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
-        val fileName = "rec_${safeNumber}_${System.currentTimeMillis()}.mp3"
-        val outFile = File(recordingsDir, fileName)
+        val outFile = File(recordingsDir, "rec_${safeNumber}_${System.currentTimeMillis()}.mp3")
 
         val sources = listOf(
-            MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.CAMCORDER
         )
 
-        for (source in sources) {
-            var recorder: MediaRecorder? = null
-            try {
-                recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    MediaRecorder(context)
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaRecorder()
+        if (!startWithSource(appContext, sources[0], outFile)) {
+            for (i in 1 until sources.size) {
+                if (startWithSource(appContext, sources[i], outFile)) {
+                    startAmplitudeMonitor(appContext, outFile, sources.drop(i + 1))
+                    return true
                 }
-
-                recorder.apply {
-                    setAudioSource(source)
-                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    setAudioEncodingBitRate(128_000)
-                    setAudioSamplingRate(44_100)
-                    setOutputFile(outFile.absolutePath)
-                    prepare()
-                    start()
-                }
-
-                mediaRecorder = recorder
-                currentFilePath = outFile.absolutePath
-                isRecording = true
-                peakAmplitude = 0
-                startAmplitudeMonitor()
-
-                Log.d(TAG, "Started background call recording (source=$source) -> ${outFile.absolutePath}")
-                return true
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to start MediaRecorder with source=$source: ${e.message}")
-                try {
-                    recorder?.reset()
-                    recorder?.release()
-                } catch (_: Exception) {}
             }
+            return false
         }
 
-        try {
-            if (outFile.exists()) outFile.delete()
-        } catch (_: Exception) {}
-        return false
+        startAmplitudeMonitor(appContext, outFile, sources.drop(1))
+        return true
     }
 
-    private fun startAmplitudeMonitor() {
+    private fun startWithSource(context: Context, source: Int, outFile: File): Boolean {
+        var recorder: MediaRecorder? = null
+        return try {
+            recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+
+            recorder.apply {
+                setAudioSource(source)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioEncodingBitRate(128_000)
+                setAudioSamplingRate(44_100)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+                start()
+            }
+
+            mediaRecorder = recorder
+            currentFilePath = outFile.absolutePath
+            isRecording = true
+            peakAmplitude = 0
+            Log.d(TAG, "Started MediaRecorder with source=$source -> ${outFile.absolutePath}")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to start MediaRecorder with source=$source: ${e.message}")
+            try {
+                recorder?.reset()
+                recorder?.release()
+            } catch (_: Exception) {}
+            false
+        }
+    }
+
+    private fun startAmplitudeMonitor(context: Context, outFile: File, fallbackSources: List<Int>) {
         monitorThread?.interrupt()
         monitorThread = Thread {
             try {
+                var elapsedMs = 0L
+                var fallbackIdx = 0
+
                 while (isRecording) {
+                    Thread.sleep(400)
+                    elapsedMs += 400
+                    if (!isRecording) break
+
                     val amp = try {
                         mediaRecorder?.maxAmplitude ?: 0
                     } catch (_: Exception) {
@@ -117,13 +132,43 @@ object CallAudioRecorder {
                     if (amp > peakAmplitude) {
                         peakAmplitude = amp
                     }
-                    Thread.sleep(400)
+
+                    // If after 1.6s the current AudioSource is still producing 0 amplitude,
+                    // switch to the next fallback AudioSource.
+                    if (elapsedMs >= 1600 && peakAmplitude == 0 && fallbackIdx < fallbackSources.size) {
+                        val nextSource = fallbackSources[fallbackIdx++]
+                        Log.w(TAG, "Current AudioSource produced 0 amplitude after ${elapsedMs}ms; switching to source=$nextSource")
+                        switchSource(context, nextSource, outFile)
+                        elapsedMs = 0L
+                    }
                 }
             } catch (_: InterruptedException) {
             } catch (_: Exception) {}
         }.apply {
             isDaemon = true
             start()
+        }
+    }
+
+    @Synchronized
+    private fun switchSource(context: Context, nextSource: Int, outFile: File) {
+        if (!isRecording) return
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaRecorder?.reset()
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+
+        try {
+            if (outFile.exists()) outFile.delete()
+        } catch (_: Exception) {}
+
+        if (!startWithSource(context, nextSource, outFile)) {
+            isRecording = false
+            currentFilePath = null
         }
     }
 
@@ -137,7 +182,6 @@ object CallAudioRecorder {
         monitorThread?.interrupt()
         monitorThread = null
 
-        // Sample one final amplitude before stopping
         try {
             val amp = mediaRecorder?.maxAmplitude ?: 0
             if (amp > peakAmplitude) peakAmplitude = amp
@@ -166,8 +210,8 @@ object CallAudioRecorder {
         if (!savedPath.isNullOrBlank()) {
             val file = File(savedPath)
             if (file.exists() && file.length() >= 512) {
-                if (recordedPeak == 0) {
-                    Log.w(TAG, "Recorded audio is completely silent (peakAmplitude=0); discarding blank file so OEM .wav scanner can run: $savedPath")
+                if (recordedPeak < 200) {
+                    Log.w(TAG, "Recorded audio is silent/blank (peakAmplitude=$recordedPeak); discarding: $savedPath")
                     try {
                         file.delete()
                     } catch (_: Exception) {}

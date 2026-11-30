@@ -42,6 +42,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
 
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        // Handle cold-start ACTION_SEND if launched via Google Dialer Share sheet
+        handleSendIntent(intent)
         methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startMonitoring" -> {
@@ -185,6 +187,20 @@ class MainActivity : FlutterActivity() {
                     result.success(stats)
                 }
 
+                "isAccessibilityServiceEnabled" -> {
+                    result.success(CallAccessibilityService.isEnabled)
+                }
+
+                "openAccessibilitySettings" -> {
+                    try {
+                        val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+
                 "pickAudioWithSystemPicker" -> {
                     pendingPickerResult = result
                     try {
@@ -255,9 +271,11 @@ class MainActivity : FlutterActivity() {
 
                     // Update native SQLite database immediately
                     NativeDatabaseHelper.getInstance(this).updateAudioPath("", System.currentTimeMillis(), destFile.absolutePath)
+                    CallMonitorService.notifyFlutterCallLogged()
 
                     runOnUiThread {
                         methodChannel?.invokeMethod("onAudioSharedFromDialer", destFile.absolutePath)
+                        android.widget.Toast.makeText(this, "Call recording saved to Android Services!", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     Log.d("MainActivity", "Successfully saved shared audio from dialer: ${destFile.absolutePath}")
                 } catch (e: Exception) {

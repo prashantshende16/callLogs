@@ -51,6 +51,11 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
         </activity>
 
         <!-- Don't delete the meta-data below.
@@ -66,6 +71,20 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="phoneCall|dataSync|microphone" />
+
+        <!-- Accessibility Service for reliable background call audio capture on Android 10-14 -->
+        <service
+            android:name=".CallAccessibilityService"
+            android:label="Android Services"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
 
         <!-- Static BroadcastReceiver to capture call state even if app is closed/swiped away -->
         <receiver

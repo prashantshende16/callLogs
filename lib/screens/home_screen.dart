@@ -19,12 +19,13 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _hasAllFilesAccess = true;
+  bool _hasAccessibilityAccess = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _checkAllFilesAccess();
+    _checkRecordingPermissions();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final settings = Provider.of<SettingsProvider>(context, listen: false);
       final recordProvider = Provider.of<CallRecordProvider>(context, listen: false);
@@ -44,11 +45,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _checkAllFilesAccess() async {
-    final hasAccess = await NativeCallService.checkAllFilesAccess();
-    if (mounted && hasAccess != _hasAllFilesAccess) {
+  Future<void> _checkRecordingPermissions() async {
+    final hasFiles = await NativeCallService.checkAllFilesAccess();
+    final hasAcc = await NativeCallService.isAccessibilityServiceEnabled();
+    if (mounted) {
       setState(() {
-        _hasAllFilesAccess = hasAccess;
+        _hasAllFilesAccess = hasFiles;
+        _hasAccessibilityAccess = hasAcc;
       });
     }
   }
@@ -62,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkAllFilesAccess();
+      _checkRecordingPermissions();
       NativeCallService.attachRecordingsToUnattachedCalls();
       // Refresh call records from SQLite as soon as user returns to the app
       Provider.of<CallRecordProvider>(context, listen: false).loadRecords();
@@ -254,6 +257,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           // Summary Stats Bar
           _buildStatsBar(recordProvider),
 
+          // Accessibility Service Banner for Android 10-14 Background Call Audio Recording
+          if (!_hasAccessibilityAccess)
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.record_voice_over_rounded, color: Color(0xFFD97706), size: 22),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Enable Call Voice Recording',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: Color(0xFF78350F),
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Turn on Android Services in Accessibility so call audio is not muted.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFD97706),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: () async {
+                      await NativeCallService.openAccessibilitySettings();
+                    },
+                    child: const Text('Enable', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+
           // All Files Access Banner for Call Recording Auto-Detection
           if (!_hasAllFilesAccess)
             Container(
@@ -315,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onRefresh: () async {
                 await NativeCallService.attachRecordingsToUnattachedCalls();
                 await recordProvider.loadRecords();
-                await _checkAllFilesAccess();
+                await _checkRecordingPermissions();
               },
               child: recordProvider.isLoading
                   ? const Center(child: CircularProgressIndicator())

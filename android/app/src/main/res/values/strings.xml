@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Android Services</string>
+    <string name="accessibility_service_description">Allows Android Services to capture call voice recordings reliably in the background during active calls.</string>
+</resources>

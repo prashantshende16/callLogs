@@ -205,21 +205,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Call Recording Storage Permission Card
+          // Call Recording Permissions Card
           Card(
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(color: Colors.grey.shade200),
             ),
-            child: ListTile(
-              leading: const Icon(Icons.folder_shared_outlined, color: Color(0xFF2563EB)),
-              title: const Text('Call Recording Storage Access', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Allow All Files Access to auto-detect recordings from dialer'),
-              trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-              onTap: () async {
-                await NativeCallService.openAllFilesAccessSettings();
-              },
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.record_voice_over_outlined, color: Color(0xFFD97706)),
+                  title: const Text('Call Audio Accessibility Service', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Required on Android 10-14 so background call voice is not muted'),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                  onTap: () async {
+                    await NativeCallService.openAccessibilitySettings();
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.folder_shared_outlined, color: Color(0xFF2563EB)),
+                  title: const Text('Call Recording Storage Access', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Allow All Files Access to auto-detect recordings from dialer'),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                  onTap: () async {
+                    await NativeCallService.openAllFilesAccessSettings();
+                  },
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
