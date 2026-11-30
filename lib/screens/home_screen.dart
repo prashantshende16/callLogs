@@ -32,6 +32,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       recordProvider.loadRecords();
       recordProvider.startListeningToNativeEvents();
 
+      // Ensure foreground service is refreshed with Microphone FGS capability while app is in foreground
+      if (settings.isMonitoringEnabled) {
+        NativeCallService.startMonitoring();
+      }
+
       // Trigger one-time initial sync from device call log if not done yet
       if (!settings.hasInitialSyncDone) {
         recordProvider.syncHistoricalCallLogs().then((_) => settings.markInitialSyncDone());

@@ -82,6 +82,8 @@ object NativeAudioScanner {
             "$extStorage/Recordings/call_rec",
 
             // General & Common paths
+            "$extStorage/PhoneRecord",
+            "$extStorage/Recordings/PhoneRecord",
             "$soundsDir/Call",
             soundsDir,
             "$extStorage/Audio"
@@ -133,7 +135,8 @@ object NativeAudioScanner {
         val directMatch = scanDirectoriesForCall(context, number, callStartTimeMs, callEndTimeMs)
         if (directMatch != null) {
             Log.d(TAG, "Found recording via directory scan: ${directMatch.absolutePath}")
-            return backupFileToAppStorage(context, directMatch, number)
+            val copied = backupFileToAppStorage(context, directMatch, number)
+            if (copied != null) return copied
         }
 
         // 2. Scan via MediaStore Audio provider (bypasses Scoped Storage using ContentResolver)
@@ -143,14 +146,7 @@ object NativeAudioScanner {
             return mediaStoreMatch
         }
 
-        // 3. Fallback: Check if there's any newly created recording file in the last 3 minutes
-        val newestMatch = findNewestCallRecording(context)
-        if (newestMatch != null) {
-            Log.d(TAG, "Found newest recording via fallback: $newestMatch")
-            return newestMatch
-        }
-
-        Log.w(TAG, "No recording found for call with number=$number")
+        Log.w(TAG, "No recording found for call with number=$number in window [$callStartTimeMs..$callEndTimeMs]")
         return null
     }
 
@@ -233,53 +229,50 @@ object NativeAudioScanner {
         val appDir = File(context.getExternalFilesDir(null), "recordings").absolutePath
         val distinctFiles = candidateFiles
             .distinctBy { it.absolutePath }
-            .filter { !it.absolutePath.startsWith(appDir) }
+            .filter { !it.absolutePath.startsWith(appDir) && it.length() >= 512 }
             .sortedByDescending { it.lastModified() }
 
+        if (distinctFiles.isEmpty()) return null
+
         val variants = getNumberVariants(number)
+        val contactName = NativeDatabaseHelper.resolveContactName(context, number)?.trim()
 
-        // 1. Phone number match AND time window match (highest confidence)
-        if (variants.isNotEmpty() && (callStartTimeMs > 0 || callEndTimeMs > 0)) {
-            val refStart = if (callStartTimeMs > 0) callStartTimeMs - (600 * 1000L) else (callEndTimeMs - 600 * 1000L)
-            val refEnd = (if (callEndTimeMs > 0) callEndTimeMs else callStartTimeMs) + (600 * 1000L)
-            for (file in distinctFiles) {
-                val fileDigits = file.nameWithoutExtension.replace(Regex("[^0-9]"), "")
-                for (variant in variants) {
-                    if ((fileDigits.contains(variant) || file.name.contains(variant)) && file.lastModified() in refStart..refEnd) {
-                        Log.d(TAG, "Direct scan matched by number variant ($variant) AND time window: ${file.name}")
-                        return file
-                    }
+        // Strict time window: recording must be created/modified during or shortly after this specific call
+        val hasTimeRef = callStartTimeMs > 0 || callEndTimeMs > 0
+        val refStart = if (callStartTimeMs > 0) callStartTimeMs - 10_000L else (callEndTimeMs - 180_000L)
+        val refEnd = (if (callEndTimeMs > 0) callEndTimeMs else callStartTimeMs) + 120_000L
+
+        val timeFilteredFiles = if (hasTimeRef) {
+            distinctFiles.filter { it.lastModified() in refStart..refEnd }
+        } else {
+            distinctFiles
+        }
+
+        // 1. Match by phone number variant or contact name within the call's time window
+        for (file in timeFilteredFiles) {
+            val fileDigits = file.nameWithoutExtension.replace(Regex("[^0-9]"), "")
+            for (variant in variants) {
+                if (fileDigits.contains(variant) || file.name.contains(variant)) {
+                    Log.d(TAG, "Direct scan matched by number variant ($variant) & time window: ${file.name}")
+                    return file
                 }
+            }
+            if (!contactName.isNullOrBlank() && contactName.length >= 2 && file.name.contains(contactName, ignoreCase = true)) {
+                Log.d(TAG, "Direct scan matched by contact name ($contactName) & time window: ${file.name}")
+                return file
             }
         }
 
-        // 2. Phone number match regardless of time
-        if (variants.isNotEmpty()) {
-            for (file in distinctFiles) {
-                val fileDigits = file.nameWithoutExtension.replace(Regex("[^0-9]"), "")
-                for (variant in variants) {
-                    if (fileDigits.contains(variant) || file.name.contains(variant)) {
-                        Log.d(TAG, "Direct scan matched by number variant ($variant): ${file.name}")
-                        return file
-                    }
-                }
-            }
-        }
-
-        // 3. Any audio file in a call-recording specific folder created during/right after the call
-        if (callStartTimeMs > 0 || callEndTimeMs > 0) {
-            val refStart = if (callStartTimeMs > 0) callStartTimeMs - (120 * 1000L) else (callEndTimeMs - 180 * 1000L)
-            val refEnd = (if (callEndTimeMs > 0) callEndTimeMs else callStartTimeMs) + (240 * 1000L)
-
-            val matchedByTime = distinctFiles.firstOrNull { file ->
-                val isCallFolderOrName = file.absolutePath.contains("call", true) ||
+        // 2. Any audio file in a call-recording folder created strictly during/right after this call
+        if (hasTimeRef) {
+            val matchedByTime = timeFilteredFiles.firstOrNull { file ->
+                file.absolutePath.contains("call", true) ||
                         file.absolutePath.contains("record", true) ||
                         file.name.contains("call", true) ||
                         file.name.contains("record", true)
-                isCallFolderOrName && file.lastModified() in refStart..refEnd
             }
             if (matchedByTime != null) {
-                Log.d(TAG, "Direct scan matched by call directory & time window: ${matchedByTime.name}")
+                Log.d(TAG, "Direct scan matched by call directory & strict time window: ${matchedByTime.name}")
                 return matchedByTime
             }
         }
@@ -299,6 +292,7 @@ object NativeAudioScanner {
     ): String? {
         return try {
             val variants = getNumberVariants(number)
+            val contactName = NativeDatabaseHelper.resolveContactName(context, number)?.trim()
             val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             val projection = mutableListOf(
                 MediaStore.Audio.Media._ID,
@@ -308,12 +302,17 @@ object NativeAudioScanner {
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 projection.add(MediaStore.Audio.Media.RELATIVE_PATH)
+                projection.add(MediaStore.Audio.Media.IS_PENDING)
             }
             try {
                 projection.add(MediaStore.Audio.Media.DATA)
             } catch (_: Exception) {}
 
-            val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC LIMIT 50"
+            val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+
+            val hasTimeRef = callStartTimeMs > 0 || callEndTimeMs > 0
+            val refStart = if (callStartTimeMs > 0) callStartTimeMs - 10_000L else (callEndTimeMs - 180_000L)
+            val refEnd = (if (callEndTimeMs > 0) callEndTimeMs else callStartTimeMs) + 120_000L
 
             context.contentResolver.query(uri, projection.toTypedArray(), null, null, sortOrder)?.use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -324,8 +323,13 @@ object NativeAudioScanner {
                 val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else -1
+                val pendingIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.IS_PENDING)
+                } else -1
 
-                while (cursor.moveToNext()) {
+                var scanned = 0
+                while (cursor.moveToNext() && scanned < 60) {
+                    scanned++
                     val id = cursor.getLong(idIdx)
                     val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
                     val modSec = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
@@ -333,9 +337,15 @@ object NativeAudioScanner {
                     val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
                     val data = if (dataIdx >= 0) cursor.getString(dataIdx) ?: "" else ""
                     val rel = if (relIdx >= 0) cursor.getString(relIdx) ?: "" else ""
+                    val isPending = if (pendingIdx >= 0) cursor.getInt(pendingIdx) else 0
 
-                    if (size < 100 && size != 0L) continue
+                    if (isPending == 1) continue
+                    if (size < 512 && size != 0L) continue
                     if (!isAudioFileName(name) && !isAudioFileName(data)) continue
+
+                    // Enforce strict time window when call timestamps are available
+                    val timeMatched = if (hasTimeRef) modMs in refStart..refEnd else true
+                    if (!timeMatched) continue
 
                     val isCallRelated = name.contains("call", true) ||
                             name.contains("record", true) ||
@@ -346,25 +356,23 @@ object NativeAudioScanner {
 
                     val fileDigits = (name + data).replace(Regex("[^0-9]"), "")
 
-                    // Check phone number match
-                    var numberMatched = false
+                    // Check phone number or contact name match
+                    var numberOrNameMatched = false
                     if (variants.isNotEmpty()) {
                         for (variant in variants) {
                             if (fileDigits.contains(variant) || name.contains(variant)) {
-                                numberMatched = true
+                                numberOrNameMatched = true
                                 break
                             }
                         }
                     }
+                    if (!numberOrNameMatched && !contactName.isNullOrBlank() && contactName.length >= 2) {
+                        if (name.contains(contactName, ignoreCase = true)) {
+                            numberOrNameMatched = true
+                        }
+                    }
 
-                    // Check time window match
-                    val timeMatched = if (callStartTimeMs > 0 || callEndTimeMs > 0) {
-                        val refStart = if (callStartTimeMs > 0) callStartTimeMs - (180 * 1000L) else (callEndTimeMs - 240 * 1000L)
-                        val refEnd = (if (callEndTimeMs > 0) callEndTimeMs else callStartTimeMs) + (240 * 1000L)
-                        modMs in refStart..refEnd
-                    } else false
-
-                    if (numberMatched || (isCallRelated && timeMatched) || (isCallRelated && Math.abs(System.currentTimeMillis() - modMs) < 180 * 1000L)) {
+                    if (numberOrNameMatched || isCallRelated) {
                         Log.d(TAG, "Matched MediaStore item: id=$id, name=$name, size=$size")
                         val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
                         val copiedPath = copyUriToAppStorage(context, contentUri, name.ifBlank { "recording_${id}.m4a" }, number)
@@ -377,58 +385,6 @@ object NativeAudioScanner {
             Log.w(TAG, "Error querying MediaStore: ${e.message}")
             null
         }
-    }
-
-    /**
-     * Fallback: finds newest call recording created within the last 3 minutes across storage or MediaStore.
-     */
-    private fun findNewestCallRecording(context: Context): String? {
-        val now = System.currentTimeMillis()
-
-        // 1. Check directory files
-        val candidateFiles = mutableListOf<File>()
-        for (dirPath in BASE_SEARCH_DIRS) {
-            val dir = File(dirPath)
-            if (dir.exists() && dir.isDirectory) {
-                collectAudioFiles(dir, candidateFiles, 0)
-            }
-        }
-        val newestFile = candidateFiles.filter {
-            Math.abs(now - it.lastModified()) < 180 * 1000L
-        }.maxByOrNull { it.lastModified() }
-
-        if (newestFile != null) {
-            return backupFileToAppStorage(context, newestFile, "latest_call")
-        }
-
-        // 2. Check MediaStore newest audio
-        try {
-            val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.DISPLAY_NAME,
-                MediaStore.Audio.Media.DATE_MODIFIED
-            )
-            val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC LIMIT 5"
-            context.contentResolver.query(uri, projection, null, null, sortOrder)?.use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-                val modIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
-
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idIdx)
-                    val name = cursor.getString(nameIdx) ?: ""
-                    val modMs = cursor.getLong(modIdx) * 1000L
-
-                    if (Math.abs(now - modMs) < 180 * 1000L && isAudioFileName(name)) {
-                        val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                        return copyUriToAppStorage(context, contentUri, name, "recent_call")
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-
-        return null
     }
 
     /**
@@ -451,10 +407,11 @@ object NativeAudioScanner {
                 }
             }
 
-            if (destFile.exists() && destFile.length() > 50) {
+            if (destFile.exists() && destFile.length() >= 512) {
                 Log.d(TAG, "Successfully copied from Uri: ${destFile.absolutePath} (${destFile.length()} bytes)")
                 destFile.absolutePath
             } else {
+                try { destFile.delete() } catch (_: Exception) {}
                 null
             }
         } catch (e: Exception) {
@@ -463,21 +420,25 @@ object NativeAudioScanner {
         }
     }
 
-    fun backupToAppStorage(context: Context, sourceFile: File, number: String): String =
+    fun backupToAppStorage(context: Context, sourceFile: File, number: String): String? =
         backupFileToAppStorage(context, sourceFile, number)
 
     /**
      * Copies a local File into the app's protected storage:
      * /Android/data/com.example.call_logger/files/recordings/
      */
-    fun backupFileToAppStorage(context: Context, sourceFile: File, number: String): String {
+    fun backupFileToAppStorage(context: Context, sourceFile: File, number: String): String? {
         return try {
-            if (!sourceFile.exists() || sourceFile.length() < 50) {
-                return sourceFile.absolutePath
+            if (!sourceFile.exists() || sourceFile.length() < 512) {
+                return null
             }
 
             val appRecordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
                 if (!exists()) mkdirs()
+            }
+
+            if (sourceFile.absolutePath.startsWith(appRecordingsDir.absolutePath)) {
+                return sourceFile.absolutePath
             }
 
             val safeNumber = number.replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
@@ -486,11 +447,16 @@ object NativeAudioScanner {
             val destFile = File(appRecordingsDir, backupFileName)
 
             sourceFile.copyTo(destFile, overwrite = true)
-            Log.d(TAG, "Successfully copied and backed up to: ${destFile.absolutePath}")
-            destFile.absolutePath
+            if (destFile.exists() && destFile.length() >= 512) {
+                Log.d(TAG, "Successfully copied and backed up to: ${destFile.absolutePath} (${destFile.length()} bytes)")
+                destFile.absolutePath
+            } else {
+                try { destFile.delete() } catch (_: Exception) {}
+                null
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to copy recording: ${e.message}", e)
-            sourceFile.absolutePath
+            null
         }
     }
 
@@ -558,13 +524,15 @@ object NativeAudioScanner {
                     MediaStore.Audio.Media.SIZE,
                     MediaStore.Audio.Media.DATA
                 )
-                context.contentResolver.query(uri, projection, null, null, "${MediaStore.Audio.Media.DATE_MODIFIED} DESC LIMIT 50")?.use { cursor ->
+                context.contentResolver.query(uri, projection, null, null, "${MediaStore.Audio.Media.DATE_MODIFIED} DESC")?.use { cursor ->
                     val nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
                     val modIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
                     val sizeIdx = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
                     val dataIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
 
-                    while (cursor.moveToNext()) {
+                    var scanned = 0
+                    while (cursor.moveToNext() && scanned < 60) {
+                        scanned++
                         val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
                         val data = if (dataIdx >= 0) cursor.getString(dataIdx) ?: "" else ""
                         val modMs = if (modIdx >= 0) cursor.getLong(modIdx) * 1000L else 0L

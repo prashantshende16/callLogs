@@ -22,6 +22,7 @@ import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 
 /**
  * CallMonitorService
@@ -42,6 +43,8 @@ class CallMonitorService : Service() {
 
         const val ACTION_START = "ACTION_START_MONITORING"
         const val ACTION_STOP = "ACTION_STOP_MONITORING"
+        const val ACTION_START_RECORDING = "ACTION_START_CALL_RECORDING"
+        const val EXTRA_CALL_NUMBER = "extra_call_number"
 
         var isServiceRunning = false
             private set
@@ -118,12 +121,18 @@ class CallMonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             Log.d(TAG, "Stopping CallMonitorService on user request")
+            CallAudioRecorder.stopRecording()
             isServiceRunning = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         isServiceRunning = true
+        startForegroundNotification()
+        if (intent?.action == ACTION_START_RECORDING) {
+            val number = intent.getStringExtra(EXTRA_CALL_NUMBER) ?: CallStateReceiver.activeCallNumber
+            CallAudioRecorder.startRecording(applicationContext, number)
+        }
         return START_STICKY
     }
 
@@ -186,10 +195,14 @@ class CallMonitorService : Service() {
                         notifyFlutterCallLogged()
                     }.start()
                 }
+                // Method 2: Ensure FGS microphone type is active, then start background call voice recording (.mp3)
+                startForegroundNotification()
+                CallAudioRecorder.startRecording(applicationContext, CallStateReceiver.activeCallNumber ?: number)
             }
             TelephonyManager.CALL_STATE_IDLE -> {
                 if (lastState != TelephonyManager.CALL_STATE_IDLE) {
                     val referenceTime = System.currentTimeMillis()
+                    val recordedAudioPath = CallAudioRecorder.stopRecording()
                     // STEP 2: Rapid poll to capture the newly logged call & update duration
                     Thread {
                         val helper = NativeDatabaseHelper.getInstance(this)
@@ -214,28 +227,45 @@ class CallMonitorService : Service() {
 
                         // Scan, copy to app storage, and link audio recording with multi-stage retry
                         try {
-                            val startRef = if (CallStateReceiver.activeCallStartTime > 0L) CallStateReceiver.activeCallStartTime else referenceTime - 60_000L
-                            val targetNumber = CallStateReceiver.activeCallNumber
-                            val retryDelays = listOf(1000L, 2000L, 2500L, 3000L)
-                            var copiedPath: String? = null
+                            var startRef = if (CallStateReceiver.activeCallStartTime > 0L) CallStateReceiver.activeCallStartTime else referenceTime - 60_000L
+                            var endRef = referenceTime
+                            var targetNumber = CallStateReceiver.activeCallNumber
 
-                            for ((index, delay) in retryDelays.withIndex()) {
-                                Thread.sleep(delay)
-                                copiedPath = NativeAudioScanner.scanAndAttachRecording(
-                                    this@CallMonitorService,
-                                    targetNumber,
-                                    startRef,
-                                    System.currentTimeMillis()
-                                )
-                                if (copiedPath != null) {
-                                    Log.d(TAG, "Audio recording linked on attempt ${index + 1}: $copiedPath")
-                                    notifyFlutterCallLogged()
-                                    break
+                            if (targetNumber.isNullOrBlank() || targetNumber == "Unknown") {
+                                val latest = helper.getLatestCall()
+                                if (latest != null) {
+                                    targetNumber = latest["number"] as? String
+                                    val dbDate = (latest["date"] as? Long) ?: 0L
+                                    val dbDur = (latest["duration"] as? Long) ?: 0L
+                                    if (dbDate > 0L) {
+                                        startRef = dbDate
+                                        endRef = dbDate + (dbDur * 1000L)
+                                    }
                                 }
                             }
 
-                            if (copiedPath == null) {
-                                NativeAudioScanner.attachRecordingsToUnattachedCalls(this@CallMonitorService)
+                            if (!recordedAudioPath.isNullOrBlank()) {
+                                helper.updateAudioPath(targetNumber, startRef, recordedAudioPath)
+                                Log.d(TAG, "Built-in .mp3 recording linked in service: $recordedAudioPath")
+                                notifyFlutterCallLogged()
+                            } else {
+                                val retryDelays = listOf(2000L, 2500L, 3000L, 3500L)
+                                var copiedPath: String? = null
+
+                                for ((index, delay) in retryDelays.withIndex()) {
+                                    Thread.sleep(delay)
+                                    copiedPath = NativeAudioScanner.scanAndAttachRecording(
+                                        this@CallMonitorService,
+                                        targetNumber,
+                                        startRef,
+                                        maxOf(endRef, System.currentTimeMillis())
+                                    )
+                                    if (copiedPath != null) {
+                                        Log.d(TAG, "Audio recording linked on attempt ${index + 1}: $copiedPath")
+                                        notifyFlutterCallLogged()
+                                        break
+                                    }
+                                }
                             }
                         } catch (e: Exception) {
                             Log.w(TAG, "Audio recording scan error in service: ${e.message}")
@@ -251,30 +281,30 @@ class CallMonitorService : Service() {
     private fun startForegroundNotification() {
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val hasMic = ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            }
+
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                    )
-                } else {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                    )
-                }
+                startForeground(NOTIFICATION_ID, notification, fgsType)
             } catch (e: SecurityException) {
-                Log.w(TAG, "Starting FGS with phoneCall failed, falling back to dataSync: ${e.message}")
+                Log.w(TAG, "Starting FGS with $fgsType failed, falling back: ${e.message}")
                 try {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
+                    val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    } else {
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
+                    }
+                    startForeground(NOTIFICATION_ID, notification, fallbackType)
                 } catch (e2: Exception) {
-                    Log.e(TAG, "Failed to start foreground service with dataSync fallback: ${e2.message}")
+                    Log.e(TAG, "Failed to start foreground service with fallback: ${e2.message}")
                     startForeground(NOTIFICATION_ID, notification)
                 }
             }
@@ -332,6 +362,7 @@ class CallMonitorService : Service() {
 
     override fun onDestroy() {
         isServiceRunning = false
+        CallAudioRecorder.stopRecording()
         Log.d(TAG, "CallMonitorService destroyed")
         callLogObserver?.let {
             try {

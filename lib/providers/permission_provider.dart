@@ -19,6 +19,7 @@ class PermissionProvider with ChangeNotifier {
   bool get isCallLogGranted => _statuses[Permission.phone]?.isGranted ?? false;
   bool get isContactsGranted => _statuses[Permission.contacts]?.isGranted ?? false;
   bool get isNotificationGranted => _statuses[Permission.notification]?.isGranted ?? false;
+  bool get isMicrophoneGranted => _statuses[Permission.microphone]?.isGranted ?? false;
   bool get isAudioGranted =>
       (_statuses[Permission.audio]?.isGranted ?? false) ||
       (_statuses[Permission.storage]?.isGranted ?? false);

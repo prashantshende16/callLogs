@@ -1,156 +1,187 @@
 package com.example.call_logger
 
+import android.Manifest
 import android.content.Context
-import android.media.AudioManager
+import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import java.io.File
 
 /**
  * CallAudioRecorder
  *
- * Automatically records voice call audio when an active call is connected (OFFHOOK).
- * Saves audio in MPEG-4 (.m4a) format inside the app's external files directory.
+ * Built-in background call voice recorder (Method 2).
+ * Automatically starts recording when a call connects (OFFHOOK) and stops when it ends (IDLE),
+ * saving the audio file directly into the app's protected recordings directory as .mp3.
+ *
+ * Tracks peak microphone amplitude so if Android/OEM hardware silences the mic (all zeros),
+ * the blank file is discarded cleanly instead of being saved.
  */
 object CallAudioRecorder {
 
     private const val TAG = "CallAudioRecorder"
+
     private var mediaRecorder: MediaRecorder? = null
-    private var currentOutputFile: String? = null
-    private var isRecording = false
-    private var originalSpeakerphoneState: Boolean = false
-    private var originalAudioMode: Int = AudioManager.MODE_NORMAL
+    private var currentFilePath: String? = null
+    @Volatile
+    var isRecording: Boolean = false
+        private set
+
+    @Volatile
+    private var peakAmplitude: Int = 0
+    private var monitorThread: Thread? = null
 
     @Synchronized
-    fun startRecording(context: Context, number: String): Boolean {
+    fun startRecording(context: Context, number: String?): Boolean {
         if (isRecording) {
-            Log.w(TAG, "Recording is already active")
+            Log.d(TAG, "Already recording: $currentFilePath")
+            return true
+        }
+
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "RECORD_AUDIO permission not granted; cannot start background recorder.")
             return false
         }
 
-        try {
-            // Check preference for auto-speakerphone to help mic capture both caller & receiver voices
-            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val useSpeakerphone = prefs.getBoolean("flutter.auto_speakerphone_recording", true)
+        val recordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
+            if (!exists()) mkdirs()
+        }
+        val safeNumber = (number ?: "call").replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
+        val fileName = "rec_${safeNumber}_${System.currentTimeMillis()}.mp3"
+        val outFile = File(recordingsDir, fileName)
 
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (audioManager != null && useSpeakerphone) {
-                originalSpeakerphoneState = audioManager.isSpeakerphoneOn
-                originalAudioMode = audioManager.mode
+        val sources = listOf(
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        )
 
-                try {
-                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-                    audioManager.isSpeakerphoneOn = true
-                    Log.d(TAG, "Speakerphone engaged for audio recording")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Could not engage speakerphone: ${e.message}")
-                }
-            }
-
-            // Prepare output folder: /Android/data/com.example.call_logger/files/recordings/
-            val recordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
-                if (!exists()) mkdirs()
-            }
-
-            val sanitizedNumber = number.replace(Regex("[^0-9+]"), "").ifEmpty { "unknown" }
-            val timestamp = System.currentTimeMillis()
-            val outputFile = File(recordingsDir, "call_${sanitizedNumber}_$timestamp.m4a")
-            currentOutputFile = outputFile.absolutePath
-
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-
-            // Prefer VOICE_COMMUNICATION, fallback to MIC for universal device compatibility
-            var sourceSet = false
+        for (source in sources) {
+            var recorder: MediaRecorder? = null
             try {
-                recorder.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-                sourceSet = true
+                recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(context)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+
+                recorder.apply {
+                    setAudioSource(source)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(128_000)
+                    setAudioSamplingRate(44_100)
+                    setOutputFile(outFile.absolutePath)
+                    prepare()
+                    start()
+                }
+
+                mediaRecorder = recorder
+                currentFilePath = outFile.absolutePath
+                isRecording = true
+                peakAmplitude = 0
+                startAmplitudeMonitor()
+
+                Log.d(TAG, "Started background call recording (source=$source) -> ${outFile.absolutePath}")
+                return true
             } catch (e: Exception) {
-                Log.w(TAG, "VOICE_COMMUNICATION audio source failed, falling back to MIC: ${e.message}")
+                Log.w(TAG, "Failed to start MediaRecorder with source=$source: ${e.message}")
+                try {
+                    recorder?.reset()
+                    recorder?.release()
+                } catch (_: Exception) {}
             }
+        }
 
-            if (!sourceSet) {
-                recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            }
+        try {
+            if (outFile.exists()) outFile.delete()
+        } catch (_: Exception) {}
+        return false
+    }
 
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(128000)
-            recorder.setAudioSamplingRate(44100)
-            recorder.setOutputFile(currentOutputFile)
-
-            recorder.prepare()
-            recorder.start()
-
-            mediaRecorder = recorder
-            isRecording = true
-            Log.d(TAG, "Audio recording started successfully -> $currentOutputFile")
-            return true
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start call recording: ${e.message}", e)
-            cleanup()
-            return false
+    private fun startAmplitudeMonitor() {
+        monitorThread?.interrupt()
+        monitorThread = Thread {
+            try {
+                while (isRecording) {
+                    val amp = try {
+                        mediaRecorder?.maxAmplitude ?: 0
+                    } catch (_: Exception) {
+                        0
+                    }
+                    if (amp > peakAmplitude) {
+                        peakAmplitude = amp
+                    }
+                    Thread.sleep(400)
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: Exception) {}
+        }.apply {
+            isDaemon = true
+            start()
         }
     }
 
     @Synchronized
-    fun stopRecording(context: Context? = null): String? {
-        if (!isRecording) {
+    fun stopRecording(): String? {
+        if (!isRecording && mediaRecorder == null) {
             return null
         }
 
-        val recordedPath = currentOutputFile
-        try {
-            mediaRecorder?.apply {
-                try {
-                    stop()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error stopping recorder: ${e.message}")
-                }
-                release()
-            }
-            Log.d(TAG, "Recording stopped: $recordedPath")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error releasing MediaRecorder: ${e.message}", e)
-        } finally {
-            cleanup()
+        isRecording = false
+        monitorThread?.interrupt()
+        monitorThread = null
 
-            // Restore original audio state if speakerphone was engaged
-            context?.let { ctx ->
-                val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                if (audioManager != null) {
-                    try {
-                        audioManager.isSpeakerphoneOn = originalSpeakerphoneState
-                        audioManager.mode = originalAudioMode
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Could not restore audio manager state: ${e.message}")
-                    }
-                }
-            }
+        // Sample one final amplitude before stopping
+        try {
+            val amp = mediaRecorder?.maxAmplitude ?: 0
+            if (amp > peakAmplitude) peakAmplitude = amp
+        } catch (_: Exception) {}
+
+        val savedPath = currentFilePath
+        val recordedPeak = peakAmplitude
+
+        try {
+            mediaRecorder?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaRecorder stop() warning (call may have been too short): ${e.message}")
         }
 
-        // Verify that the output file exists and has content
-        if (recordedPath != null) {
-            val file = File(recordedPath)
-            if (file.exists() && file.length() > 500) {
-                return recordedPath
+        try {
+            mediaRecorder?.reset()
+            mediaRecorder?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaRecorder release() warning: ${e.message}")
+        } finally {
+            mediaRecorder = null
+            currentFilePath = null
+            peakAmplitude = 0
+        }
+
+        if (!savedPath.isNullOrBlank()) {
+            val file = File(savedPath)
+            if (file.exists() && file.length() >= 512) {
+                if (recordedPeak == 0) {
+                    Log.w(TAG, "Recorded audio is completely silent (peakAmplitude=0); discarding blank file so OEM .wav scanner can run: $savedPath")
+                    try {
+                        file.delete()
+                    } catch (_: Exception) {}
+                    return null
+                }
+                Log.d(TAG, "Saved background call recording: $savedPath (${file.length()} bytes, peakAmp=$recordedPeak)")
+                return savedPath
             } else {
-                Log.w(TAG, "Recorded audio file was empty or too small, discarding")
+                Log.w(TAG, "Recorded file is empty or too small, discarding: $savedPath")
+                try {
+                    if (file.exists()) file.delete()
+                } catch (_: Exception) {}
             }
         }
         return null
     }
-
-    private fun cleanup() {
-        mediaRecorder = null
-        currentOutputFile = null
-        isRecording = false
-    }
 }
-

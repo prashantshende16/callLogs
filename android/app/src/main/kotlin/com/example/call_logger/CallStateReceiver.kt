@@ -152,6 +152,19 @@ class CallStateReceiver : BroadcastReceiver() {
                             helper.recordCallStart(activeCallNumber!!, type = activeCallType, timestamp = activeCallStartTime)
                             CallMonitorService.notifyFlutterCallLogged()
                         }
+
+                        // Method 2: Start built-in background call voice recording (.mp3) via CallMonitorService FGS
+                        try {
+                            val recIntent = Intent(context, CallMonitorService::class.java).apply {
+                                setAction(CallMonitorService.ACTION_START_RECORDING)
+                                putExtra(CallMonitorService.EXTRA_CALL_NUMBER, activeCallNumber)
+                            }
+                            ContextCompat.startForegroundService(context, recIntent)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not start recording via FGS, trying direct: ${e.message}")
+                            CallAudioRecorder.startRecording(context.applicationContext, activeCallNumber)
+                        }
+
                         Log.d(TAG, "Call OFFHOOK connected at $now for $activeCallNumber")
                     }
 
@@ -160,6 +173,7 @@ class CallStateReceiver : BroadcastReceiver() {
                     // -------------------------------------------------------------
                     TelephonyManager.EXTRA_STATE_IDLE -> {
                         Log.d(TAG, "Call IDLE ended. Beginning Step 2 capture and update.")
+                        val recordedAudioPath = CallAudioRecorder.stopRecording()
                         val pendingResult = goAsync()
                         val targetNumber = activeCallNumber
                         val callStart = activeCallStartTime
@@ -203,27 +217,46 @@ class CallStateReceiver : BroadcastReceiver() {
 
                                 // STEP 3: Scan, copy to app storage, and link audio recording to SQLite with multi-stage retry
                                 try {
-                                    val startRef = if (callStart > 0L) callStart else referenceTime - 60_000L
-                                    val retryDelays = listOf(1000L, 2000L, 2500L, 3000L) // Multi-stage polling up to 8.5 seconds
-                                    var copiedPath: String? = null
+                                    var scanNumber = targetNumber
+                                    var startRef = if (callStart > 0L) callStart else referenceTime - 60_000L
+                                    var endRef = referenceTime
 
-                                    for ((index, delay) in retryDelays.withIndex()) {
-                                        Thread.sleep(delay)
-                                        copiedPath = NativeAudioScanner.scanAndAttachRecording(
-                                            context,
-                                            targetNumber,
-                                            startRef,
-                                            System.currentTimeMillis()
-                                        )
-                                        if (copiedPath != null) {
-                                            Log.d(TAG, "Audio recording automatically linked on attempt ${index + 1}: $copiedPath")
-                                            CallMonitorService.notifyFlutterCallLogged()
-                                            break
+                                    // If number wasn't delivered in broadcast, get exact number & timestamps from Step 2 DB record
+                                    if (scanNumber.isNullOrBlank() || scanNumber == "Unknown") {
+                                        val latest = helper.getLatestCall()
+                                        if (latest != null) {
+                                            scanNumber = latest["number"] as? String
+                                            val dbDate = (latest["date"] as? Long) ?: 0L
+                                            val dbDur = (latest["duration"] as? Long) ?: 0L
+                                            if (dbDate > 0L) {
+                                                startRef = dbDate
+                                                endRef = dbDate + (dbDur * 1000L)
+                                            }
                                         }
                                     }
 
-                                    if (copiedPath == null) {
-                                        NativeAudioScanner.attachRecordingsToUnattachedCalls(context)
+                                    if (!recordedAudioPath.isNullOrBlank()) {
+                                        helper.updateAudioPath(scanNumber, startRef, recordedAudioPath)
+                                        Log.d(TAG, "Built-in .mp3 recording attached to call: $recordedAudioPath")
+                                        CallMonitorService.notifyFlutterCallLogged()
+                                    } else {
+                                        val retryDelays = listOf(2000L, 2500L, 3000L, 3500L) // Multi-stage polling up to 11 seconds
+                                        var copiedPath: String? = null
+
+                                        for ((index, delay) in retryDelays.withIndex()) {
+                                            Thread.sleep(delay)
+                                            copiedPath = NativeAudioScanner.scanAndAttachRecording(
+                                                context,
+                                                scanNumber,
+                                                startRef,
+                                                maxOf(endRef, System.currentTimeMillis())
+                                            )
+                                            if (copiedPath != null) {
+                                                Log.d(TAG, "Audio recording automatically linked on attempt ${index + 1}: $copiedPath")
+                                                CallMonitorService.notifyFlutterCallLogged()
+                                                break
+                                            }
+                                        }
                                     }
                                 } catch (e: Exception) {
                                     Log.w(TAG, "Voice recording scan error: ${e.message}")

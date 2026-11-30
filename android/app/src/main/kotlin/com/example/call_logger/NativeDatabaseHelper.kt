@@ -459,4 +459,35 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         }
         return list
     }
+
+    /**
+     * Returns the most recent call record (number, date, duration, audio_path).
+     */
+    fun getLatestCall(): Map<String, Any>? {
+        return try {
+            val db = readableDatabase
+            db.query(
+                TABLE_CALL_RECORDS,
+                arrayOf(COL_ID, COL_NUMBER, COL_DATE, COL_DURATION, COL_AUDIO_PATH),
+                null,
+                null,
+                null,
+                null,
+                "$COL_DATE DESC LIMIT 1"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    mapOf(
+                        "id" to cursor.getLong(cursor.getColumnIndexOrThrow(COL_ID)),
+                        "number" to (cursor.getString(cursor.getColumnIndexOrThrow(COL_NUMBER)) ?: ""),
+                        "date" to cursor.getLong(cursor.getColumnIndexOrThrow(COL_DATE)),
+                        "duration" to cursor.getLong(cursor.getColumnIndexOrThrow(COL_DURATION)),
+                        "audio_path" to (cursor.getString(cursor.getColumnIndexOrThrow(COL_AUDIO_PATH)) ?: "")
+                    )
+                } else null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in getLatestCall: ${e.message}")
+            null
+        }
+    }
 }

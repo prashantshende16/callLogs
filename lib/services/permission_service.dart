@@ -8,6 +8,7 @@ class PermissionService {
     Permission.phone, // READ_PHONE_STATE
     Permission.contacts, // READ_CONTACTS
     Permission.notification, // POST_NOTIFICATIONS (Android 13+)
+    Permission.microphone, // RECORD_AUDIO for call voice recording
   ];
 
   /// Media / storage permissions for call recording audio file access

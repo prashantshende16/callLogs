@@ -152,6 +152,14 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
                     const SizedBox(height: 12),
                     _buildPermissionItem(
                       icon: Icons.mic_rounded,
+                      title: 'Microphone (RECORD_AUDIO)',
+                      description:
+                          'Records call audio in the background when a call connects and saves it as .mp3 in app storage.',
+                      isGranted: permProvider.isMicrophoneGranted,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildPermissionItem(
+                      icon: Icons.folder_copy_rounded,
                       title: 'Call Recordings (READ_MEDIA_AUDIO)',
                       description:
                           'Detects and copies native dialer voice recordings into protected app storage.',
