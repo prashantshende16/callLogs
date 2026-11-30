@@ -111,9 +111,14 @@ class _DeviceMonitorScreenState extends State<DeviceMonitorScreen> {
     }
   }
 
-  void _onLockIconPressed() {
+  Future<void> _onLockIconPressed() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final permProvider = Provider.of<PermissionProvider>(context, listen: false);
+
+    // Ensure fresh PIN and permission status from persistent storage
+    await authProvider.checkPinStatus();
+    await permProvider.checkPermissions();
+    if (!mounted) return;
 
     // If PIN is not configured yet, go to setup mode
     if (!authProvider.isPinConfigured) {

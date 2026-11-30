@@ -19,9 +19,9 @@ void main() async {
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
-        ChangeNotifierProvider(create: (_) => PermissionProvider()),
-        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => AuthProvider(), lazy: false),
+        ChangeNotifierProvider(create: (_) => PermissionProvider(), lazy: false),
+        ChangeNotifierProvider(create: (_) => SettingsProvider(), lazy: false),
         ChangeNotifierProvider(create: (_) => CallRecordProvider()),
       ],
       child: const AndroidServicesApp(),

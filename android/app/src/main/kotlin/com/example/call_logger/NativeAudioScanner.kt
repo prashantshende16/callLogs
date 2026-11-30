@@ -84,10 +84,7 @@ object NativeAudioScanner {
             // General & Common paths
             "$soundsDir/Call",
             soundsDir,
-            "$extStorage/Audio",
-            "$extStorage/Download",
-            musicDir,
-            extStorage
+            "$extStorage/Audio"
         ).distinct()
     }
 

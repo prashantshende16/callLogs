@@ -45,7 +45,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _currentMode == PinScreenMode.change,
+      canPop: true,
       child: Scaffold(
         backgroundColor: const Color(0xFF0F172A), // Secure dark theme
         body: SafeArea(
@@ -290,7 +290,9 @@ class _PinLockScreenState extends State<PinLockScreen> {
 
     if (_enteredPin.length == 4) {
       Future.delayed(const Duration(milliseconds: 120), () {
-        _processCompletePin(_enteredPin);
+        if (mounted) {
+          _processCompletePin(_enteredPin);
+        }
       });
     }
   }

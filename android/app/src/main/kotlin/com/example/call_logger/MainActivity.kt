@@ -107,26 +107,34 @@ class MainActivity : FlutterActivity() {
                     val number = call.argument<String>("number") ?: ""
                     val startTime = (call.argument<Number>("startTime"))?.toLong() ?: 0L
                     val endTime = (call.argument<Number>("endTime"))?.toLong() ?: 0L
-                    val path = NativeAudioScanner.findRecordingForCall(this, number, startTime, endTime)
-                    result.success(path)
+                    Thread {
+                        val path = NativeAudioScanner.findRecordingForCall(this, number, startTime, endTime)
+                        runOnUiThread { result.success(path) }
+                    }.start()
                 }
 
                 "scanAllNativeRecordings" -> {
-                    val recordings = NativeAudioScanner.scanAllNativeRecordings(this)
-                    result.success(recordings)
+                    Thread {
+                        val recordings = NativeAudioScanner.scanAllNativeRecordings(this)
+                        runOnUiThread { result.success(recordings) }
+                    }.start()
                 }
 
                 "attachRecordingsToUnattachedCalls" -> {
-                    val count = NativeAudioScanner.attachRecordingsToUnattachedCalls(this)
-                    result.success(count)
+                    Thread {
+                        val count = NativeAudioScanner.attachRecordingsToUnattachedCalls(this)
+                        runOnUiThread { result.success(count) }
+                    }.start()
                 }
 
                 "copyAudioToAppStorage" -> {
                     val path = call.argument<String>("path") ?: ""
                     val number = call.argument<String>("number") ?: "call"
                     if (path.isNotEmpty()) {
-                        val copied = NativeAudioScanner.backupFileToAppStorage(this, java.io.File(path), number)
-                        result.success(copied)
+                        Thread {
+                            val copied = NativeAudioScanner.backupFileToAppStorage(this, java.io.File(path), number)
+                            runOnUiThread { result.success(copied) }
+                        }.start()
                     } else {
                         result.success(null)
                     }
