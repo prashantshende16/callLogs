@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../providers/call_record_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/export_service.dart';
@@ -33,6 +34,86 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Failed to export CSV')),
+      );
+    }
+  }
+
+  Future<void> _exportRecordingsZip() async {
+    final recordProvider = Provider.of<CallRecordProvider>(context, listen: false);
+    final csvContent = recordProvider.records.isNotEmpty
+        ? ExportService.buildCsvContent(recordProvider.records)
+        : null;
+
+    // Show compressing progress dialog
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(child: Text('Compressing recordings into .zip...')),
+          ],
+        ),
+      ),
+    );
+
+    final result = await NativeCallService.createRecordingsZip(csvContent: csvContent);
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // Close progress dialog
+
+    if (result == null || (result['zipPath'] as String? ?? '').isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No recording files or call data found to compress.')),
+      );
+      return;
+    }
+
+    final zipPath = result['zipPath'] as String;
+    final fileName = result['fileName'] as String? ?? 'recordings.zip';
+    final audioCount = (result['audioCount'] as num?)?.toInt() ?? 0;
+    final hasCsv = result['hasCsv'] as bool? ?? false;
+    final sizeBytes = (result['sizeBytes'] as num?)?.toInt() ?? 0;
+    final sizeLabel = sizeBytes >= 1024 * 1024
+        ? '${(sizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB'
+        : '${(sizeBytes / 1024).toStringAsFixed(1)} KB';
+
+    // After compression completes, ask user to share the .zip file
+    final shouldShare = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.folder_zip_rounded, color: Color(0xFF2563EB)),
+            SizedBox(width: 8),
+            Text('Archive Ready'),
+          ],
+        ),
+        content: Text(
+          'Compressed $audioCount voice recording(s)${hasCsv ? ' + call_records.csv' : ''} into:\n\n'
+          '$fileName ($sizeLabel)\n\n'
+          'Would you like to share this .zip file now?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.share_rounded, size: 18),
+            label: const Text('Share .zip'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldShare == true) {
+      await Share.shareXFiles(
+        [XFile(zipPath, mimeType: 'application/zip')],
+        text: 'Android Services Backup ($audioCount recordings)',
+        subject: fileName,
       );
     }
   }
@@ -279,6 +360,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: const Text('Export Records to CSV'),
                   subtitle: const Text('Share or save your call backup as a spreadsheet'),
                   onTap: _exportCsv,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.folder_zip_outlined, color: Color(0xFF2563EB)),
+                  title: const Text('Export All Recordings (.zip)'),
+                  subtitle: const Text('Compress all voice recordings & logs into .zip and share'),
+                  onTap: _exportRecordingsZip,
                 ),
                 const Divider(height: 1),
                 ListTile(

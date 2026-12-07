@@ -46,8 +46,14 @@ object NativeAudioScanner {
 
         listOf(
             // Realme & Oppo (Realme UI / ColorOS on RMX5051)
+            "$recDir/Calls",
+            "$recDir/Calls/Incoming",
+            "$recDir/Calls/Outgoing",
             "$recDir/Call Recordings",
             "$recDir/Call",
+            "$extStorage/Recordings/Calls",
+            "$extStorage/Recordings/Calls/Incoming",
+            "$extStorage/Recordings/Calls/Outgoing",
             "$musicDir/Recordings/Call Recordings",
             "$musicDir/Recordings/Call",
             "$extStorage/Recordings/Call Recordings",
@@ -395,6 +401,7 @@ object NativeAudioScanner {
         return try {
             val appRecordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
                 if (!exists()) mkdirs()
+                File(this, ".nomedia").let { if (!it.exists()) try { it.createNewFile() } catch (_: Exception) {} }
             }
             val safeNumber = number.replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
             val ext = originalName.substringAfterLast('.', "m4a").lowercase()
@@ -435,6 +442,7 @@ object NativeAudioScanner {
 
             val appRecordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
                 if (!exists()) mkdirs()
+                File(this, ".nomedia").let { if (!it.exists()) try { it.createNewFile() } catch (_: Exception) {} }
             }
 
             if (sourceFile.absolutePath.startsWith(appRecordingsDir.absolutePath)) {
@@ -483,7 +491,8 @@ object NativeAudioScanner {
 
     fun isAudioFileName(name: String): Boolean {
         val ext = name.substringAfterLast('.', "").lowercase()
-        return ext == "m4a" || ext == "wav" || ext == "mp3" || ext == "amr" || ext == "aac" || ext == "ogg" || ext == "3gp"
+        return ext == "m4a" || ext == "wav" || ext == "mp3" || ext == "amr" || ext == "awb" ||
+            ext == "aac" || ext == "ogg" || ext == "3gp" || ext == "3gpp" || ext == "opus"
     }
 
     /**

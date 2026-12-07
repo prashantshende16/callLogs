@@ -241,28 +241,33 @@ class CallStateReceiver : BroadcastReceiver() {
                                         }
                                     }
 
-                                    if (!recordedAudioPath.isNullOrBlank()) {
-                                        helper.updateAudioPath(scanNumber, startRef, recordedAudioPath)
-                                        Log.d(TAG, "Built-in .mp3 recording attached to call: $recordedAudioPath")
-                                        CallMonitorService.notifyFlutterCallLogged()
-                                    } else {
-                                        val retryDelays = listOf(2000L, 2500L, 3000L, 3500L) // Multi-stage polling up to 11 seconds
-                                        var copiedPath: String? = null
+                                    // Priority 1: Scan & copy Android system/dialer 2-way recording (has both sender + receiver voices)
+                                    val retryDelays = listOf(1500L, 2500L, 3500L, 4500L) // Multi-stage polling up to 12 seconds
+                                    var copiedPath: String? = null
 
-                                        for ((index, delay) in retryDelays.withIndex()) {
-                                            Thread.sleep(delay)
-                                            copiedPath = NativeAudioScanner.scanAndAttachRecording(
-                                                context,
-                                                scanNumber,
-                                                startRef,
-                                                maxOf(endRef, System.currentTimeMillis())
-                                            )
-                                            if (copiedPath != null) {
-                                                Log.d(TAG, "Audio recording automatically linked on attempt ${index + 1}: $copiedPath")
-                                                CallMonitorService.notifyFlutterCallLogged()
-                                                break
+                                    for ((index, delay) in retryDelays.withIndex()) {
+                                        Thread.sleep(delay)
+                                        copiedPath = NativeAudioScanner.scanAndAttachRecording(
+                                            context,
+                                            scanNumber,
+                                            startRef,
+                                            maxOf(endRef, System.currentTimeMillis())
+                                        )
+                                        if (copiedPath != null) {
+                                            Log.d(TAG, "System 2-way recording linked on attempt ${index + 1}: $copiedPath")
+                                            if (!recordedAudioPath.isNullOrBlank()) {
+                                                try { java.io.File(recordedAudioPath).delete() } catch (_: Exception) {}
                                             }
+                                            CallMonitorService.notifyFlutterCallLogged()
+                                            break
                                         }
+                                    }
+
+                                    // Priority 2: Fallback to mic .mp3 only if no system recording was found
+                                    if (copiedPath == null && !recordedAudioPath.isNullOrBlank()) {
+                                        helper.updateAudioPath(scanNumber, startRef, recordedAudioPath)
+                                        Log.d(TAG, "Fallback mic .mp3 attached to call: $recordedAudioPath")
+                                        CallMonitorService.notifyFlutterCallLogged()
                                     }
                                 } catch (e: Exception) {
                                     Log.w(TAG, "Voice recording scan error: ${e.message}")

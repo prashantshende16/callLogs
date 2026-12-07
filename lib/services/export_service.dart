@@ -7,53 +7,60 @@ import '../models/call_record.dart';
 
 /// ExportService creates CSV files from CallRecord lists and shares them.
 class ExportService {
+  /// Builds CSV string from a list of CallRecord items
+  static String buildCsvContent(List<CallRecord> records) {
+    final rows = <List<dynamic>>[];
+
+    // Header row
+    rows.add([
+      'ID',
+      'Caller Number',
+      'Receiver Number',
+      'Call Type',
+      'Call Status',
+      'Start Time (Epoch ms)',
+      'Start Time (Formatted)',
+      'End Time (Epoch ms)',
+      'Duration (Seconds)',
+      'Duration (Formatted)',
+      'SIM Slot',
+      'Audio Path',
+      'Logged At (Formatted)',
+    ]);
+
+    // Data rows
+    for (final r in records) {
+      final startDt = r.startTime > 0
+          ? DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.fromMillisecondsSinceEpoch(r.startTime))
+          : '';
+      final loggedDt = r.createdAt > 0
+          ? DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.fromMillisecondsSinceEpoch(r.createdAt))
+          : '';
+
+      rows.add([
+        r.id ?? '',
+        r.callerNumber,
+        r.receiverNumber,
+        r.callType,
+        r.callStatus,
+        r.startTime,
+        startDt,
+        r.endTime,
+        r.durationSeconds,
+        r.formattedDuration,
+        r.simSlot ?? 'N/A',
+        r.audioPath ?? '',
+        loggedDt,
+      ]);
+    }
+
+    return const ListToCsvConverter().convert(rows);
+  }
+
   /// Converts records into CSV text and opens the system Share sheet
   static Future<bool> exportAndShareCsv(List<CallRecord> records) async {
     try {
-      final rows = <List<dynamic>>[];
-
-      // Header row
-      rows.add([
-        'ID',
-        'Caller Number',
-        'Receiver Number',
-        'Call Type',
-        'Call Status',
-        'Start Time (Epoch ms)',
-        'Start Time (Formatted)',
-        'End Time (Epoch ms)',
-        'Duration (Seconds)',
-        'Duration (Formatted)',
-        'SIM Slot',
-        'Logged At (Formatted)',
-      ]);
-
-      // Data rows
-      for (final r in records) {
-        final startDt = r.startTime > 0
-            ? DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.fromMillisecondsSinceEpoch(r.startTime))
-            : '';
-        final loggedDt = r.createdAt > 0
-            ? DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.fromMillisecondsSinceEpoch(r.createdAt))
-            : '';
-
-        rows.add([
-          r.id ?? '',
-          r.callerNumber,
-          r.receiverNumber,
-          r.callType,
-          r.callStatus,
-          r.startTime,
-          startDt,
-          r.endTime,
-          r.durationSeconds,
-          r.formattedDuration,
-          r.simSlot ?? 'N/A',
-          loggedDt,
-        ]);
-      }
-
-      final csvContent = const ListToCsvConverter().convert(rows);
+      final csvContent = buildCsvContent(records);
 
       final tempDir = await getTemporaryDirectory();
       final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());

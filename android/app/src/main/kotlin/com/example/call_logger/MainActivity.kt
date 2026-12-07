@@ -201,6 +201,14 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "createRecordingsZip" -> {
+                    val csvContent = call.argument<String>("csvContent")
+                    Thread {
+                        val zipInfo = createRecordingsZip(csvContent)
+                        runOnUiThread { result.success(zipInfo) }
+                    }.start()
+                }
+
                 "pickAudioWithSystemPicker" -> {
                     pendingPickerResult = result
                     try {
@@ -618,6 +626,62 @@ class MainActivity : FlutterActivity() {
         }
 
         return data
+    }
+
+    private fun createRecordingsZip(csvContent: String?): Map<String, Any>? {
+        return try {
+            val recordingsDir = java.io.File(getExternalFilesDir(null), "recordings")
+            val audioFiles = if (recordingsDir.exists() && recordingsDir.isDirectory) {
+                recordingsDir.listFiles()?.filter {
+                    it.isFile && it.name != ".nomedia" && it.length() > 0
+                }?.sortedByDescending { it.lastModified() } ?: emptyList()
+            } else {
+                emptyList()
+            }
+
+            if (audioFiles.isEmpty() && csvContent.isNullOrBlank()) {
+                return null
+            }
+
+            val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
+            val zipFile = java.io.File(cacheDir, "android_services_recordings_$ts.zip")
+
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(zipFile))).use { zos ->
+                val buffer = ByteArray(8192)
+
+                // Include call_records.csv summary inside the archive if provided
+                if (!csvContent.isNullOrBlank()) {
+                    val csvEntry = java.util.zip.ZipEntry("call_records.csv")
+                    zos.putNextEntry(csvEntry)
+                    zos.write(csvContent.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+
+                // Add all recording audio files
+                for (file in audioFiles) {
+                    val entry = java.util.zip.ZipEntry("recordings/${file.name}")
+                    zos.putNextEntry(entry)
+                    java.io.BufferedInputStream(java.io.FileInputStream(file)).use { bis ->
+                        var count: Int
+                        while (bis.read(buffer).also { count = it } != -1) {
+                            zos.write(buffer, 0, count)
+                        }
+                    }
+                    zos.closeEntry()
+                }
+            }
+
+            mapOf(
+                "zipPath" to zipFile.absolutePath,
+                "fileName" to zipFile.name,
+                "audioCount" to audioFiles.size,
+                "hasCsv" to !csvContent.isNullOrBlank(),
+                "sizeBytes" to zipFile.length()
+            )
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error creating recordings zip: ${e.message}", e)
+            null
+        }
     }
 
     override fun onDestroy() {

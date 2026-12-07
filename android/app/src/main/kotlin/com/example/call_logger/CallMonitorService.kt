@@ -77,6 +77,9 @@ class CallMonitorService : Service() {
         // Register Telephony callback / listener safely (only if READ_PHONE_STATE is granted)
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         registerTelephonyListener()
+
+        // Start real-time FileObserver & MediaStore watcher for system call recordings
+        CallRecordingWatcher.start(this)
     }
 
     private fun registerTelephonyListener() {
@@ -272,28 +275,33 @@ class CallMonitorService : Service() {
                                 }
                             }
 
-                            if (!recordedAudioPath.isNullOrBlank()) {
-                                helper.updateAudioPath(targetNumber, startRef, recordedAudioPath)
-                                Log.d(TAG, "Built-in .mp3 recording linked in service: $recordedAudioPath")
-                                notifyFlutterCallLogged()
-                            } else {
-                                val retryDelays = listOf(2000L, 2500L, 3000L, 3500L)
-                                var copiedPath: String? = null
+                            // Priority 1: Scan & copy Android system/dialer 2-way call recording (has both sender + receiver voices)
+                            val retryDelays = listOf(1500L, 2500L, 3500L, 4500L)
+                            var copiedPath: String? = null
 
-                                for ((index, delay) in retryDelays.withIndex()) {
-                                    Thread.sleep(delay)
-                                    copiedPath = NativeAudioScanner.scanAndAttachRecording(
-                                        this@CallMonitorService,
-                                        targetNumber,
-                                        startRef,
-                                        maxOf(endRef, System.currentTimeMillis())
-                                    )
-                                    if (copiedPath != null) {
-                                        Log.d(TAG, "Audio recording linked on attempt ${index + 1}: $copiedPath")
-                                        notifyFlutterCallLogged()
-                                        break
+                            for ((index, delay) in retryDelays.withIndex()) {
+                                Thread.sleep(delay)
+                                copiedPath = NativeAudioScanner.scanAndAttachRecording(
+                                    this@CallMonitorService,
+                                    targetNumber,
+                                    startRef,
+                                    maxOf(endRef, System.currentTimeMillis())
+                                )
+                                if (copiedPath != null) {
+                                    Log.d(TAG, "System 2-way recording linked on attempt ${index + 1}: $copiedPath")
+                                    if (!recordedAudioPath.isNullOrBlank()) {
+                                        try { java.io.File(recordedAudioPath).delete() } catch (_: Exception) {}
                                     }
+                                    notifyFlutterCallLogged()
+                                    break
                                 }
+                            }
+
+                            // Priority 2: Fallback to mic .mp3 only if no system recording was found
+                            if (copiedPath == null && !recordedAudioPath.isNullOrBlank()) {
+                                helper.updateAudioPath(targetNumber, startRef, recordedAudioPath)
+                                Log.d(TAG, "Fallback mic .mp3 linked in service: $recordedAudioPath")
+                                notifyFlutterCallLogged()
                             }
                         } catch (e: Exception) {
                             Log.w(TAG, "Audio recording scan error in service: ${e.message}")
@@ -391,6 +399,7 @@ class CallMonitorService : Service() {
     override fun onDestroy() {
         isServiceRunning = false
         CallAudioRecorder.stopRecording()
+        CallRecordingWatcher.stop(this)
         Log.d(TAG, "CallMonitorService destroyed")
         callLogObserver?.let {
             try {
