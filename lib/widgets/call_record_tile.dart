@@ -168,6 +168,30 @@ class CallRecordTile extends StatelessWidget {
                                 ],
                               ),
                             ),
+                          if (record.hasLocation)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.teal.shade50,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.teal.shade200),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.location_on, size: 11, color: Colors.teal.shade700),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    record.locationSource ?? 'Location',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.teal.shade700,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (record.simSlot != null && record.simSlot!.isNotEmpty)
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

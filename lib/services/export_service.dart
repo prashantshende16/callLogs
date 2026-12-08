@@ -25,6 +25,10 @@ class ExportService {
       'Duration (Formatted)',
       'SIM Slot',
       'Audio Path',
+      'Latitude',
+      'Longitude',
+      'Location Name',
+      'Location Source',
       'Logged At (Formatted)',
     ]);
 
@@ -50,6 +54,10 @@ class ExportService {
         r.formattedDuration,
         r.simSlot ?? 'N/A',
         r.audioPath ?? '',
+        r.latitude ?? '',
+        r.longitude ?? '',
+        r.locationName ?? '',
+        r.locationSource ?? '',
         loggedDt,
       ]);
     }

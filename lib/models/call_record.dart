@@ -10,6 +10,10 @@ class CallRecord {
   final int date; // Epoch timestamp in milliseconds
   final int duration; // Call talk duration in seconds
   final String? audioPath;
+  final double? latitude;
+  final double? longitude;
+  final String? locationName;
+  final String? locationSource;
 
   CallRecord({
     this.id,
@@ -19,6 +23,10 @@ class CallRecord {
     required this.date,
     required this.duration,
     this.audioPath,
+    this.latitude,
+    this.longitude,
+    this.locationName,
+    this.locationSource,
   });
 
   /// Factory constructor to deserialize from SQLite map
@@ -31,6 +39,10 @@ class CallRecord {
       date: (map['date'] as int?) ?? (map['start_time'] as int?) ?? 0,
       duration: (map['duration'] as int?) ?? (map['duration_seconds'] as int?) ?? 0,
       audioPath: map['audio_path'] as String?,
+      latitude: (map['latitude'] as num?)?.toDouble(),
+      longitude: (map['longitude'] as num?)?.toDouble(),
+      locationName: map['location_name'] as String?,
+      locationSource: map['location_source'] as String?,
     );
   }
 
@@ -64,6 +76,10 @@ class CallRecord {
       'date': date,
       'duration': duration,
       if (audioPath != null) 'audio_path': audioPath,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (locationName != null) 'location_name': locationName,
+      if (locationSource != null) 'location_source': locationSource,
     };
   }
 
@@ -117,6 +133,11 @@ class CallRecord {
   String get formattedShortTime => shortDate;
 
   bool get hasContactName => name != null && name!.trim().isNotEmpty && name != 'Unknown' && name != number;
+
+  bool get hasLocation => latitude != null && longitude != null;
+
+  String get formattedCoordinates =>
+      hasLocation ? '${latitude!.toStringAsFixed(6)}, ${longitude!.toStringAsFixed(6)}' : 'Unavailable';
 
   String get displayName => displayTitle;
 

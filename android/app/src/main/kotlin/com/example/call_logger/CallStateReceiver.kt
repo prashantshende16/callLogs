@@ -171,6 +171,13 @@ class CallStateReceiver : BroadcastReceiver() {
                             }
                         }
 
+                        // Capture call coordinates (Device GPS/Network if on, else Wi-Fi / Mobile IP)
+                        CallLocationHelper.captureLocationForCall(
+                            context.applicationContext,
+                            activeCallNumber,
+                            activeCallStartTime
+                        )
+
                         Log.d(TAG, "Call OFFHOOK connected at $now for $activeCallNumber")
                     }
 

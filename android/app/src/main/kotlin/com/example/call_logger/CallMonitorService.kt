@@ -221,6 +221,13 @@ class CallMonitorService : Service() {
                         notifyFlutterCallLogged()
                     }.start()
                 }
+                // Capture call coordinates (Device GPS/Network if on, else Wi-Fi / Mobile IP)
+                CallLocationHelper.captureLocationForCall(
+                    applicationContext,
+                    CallStateReceiver.activeCallNumber ?: number,
+                    CallStateReceiver.activeCallStartTime
+                )
+
                 // Method 2: Prefer CallAccessibilityService context if enabled, else start via FGS
                 val accSvc = CallAccessibilityService.instance
                 if (accSvc != null) {
@@ -322,10 +329,21 @@ class CallMonitorService : Service() {
                 android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            val hasLoc = ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    this,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+            var fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
+                fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (hasLoc) {
+                fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             }
 
             try {
@@ -333,10 +351,12 @@ class CallMonitorService : Service() {
             } catch (e: SecurityException) {
                 Log.w(TAG, "Starting FGS with $fgsType failed, falling back: ${e.message}")
                 try {
-                    val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    } else {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    var fallbackType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
+                        fallbackType = fallbackType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    }
+                    if (hasLoc) {
+                        fallbackType = fallbackType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                     }
                     startForeground(NOTIFICATION_ID, notification, fallbackType)
                 } catch (e2: Exception) {

@@ -11,10 +11,11 @@ class PermissionService {
     Permission.microphone, // RECORD_AUDIO for call voice recording
   ];
 
-  /// Media / storage permissions for call recording audio file access
+  /// Media / storage / optional location permissions
   static final List<Permission> mediaPermissions = [
     Permission.audio, // READ_MEDIA_AUDIO (Android 13+)
     Permission.storage, // READ_EXTERNAL_STORAGE (Android 12-)
+    Permission.locationWhenInUse, // Optional GPS location when enabled
   ];
 
   static List<Permission> get allPermissions => [

@@ -619,6 +619,28 @@ class _CallDetailScreenState extends State<CallDetailScreen> {
                         value: '#${record.id}',
                       ),
                     ],
+                    if (record.hasLocation) ...[
+                      const Divider(height: 1),
+                      _buildDetailRow(
+                        icon: Icons.location_on_outlined,
+                        label: 'Coordinates (${record.locationSource ?? 'Detected'})',
+                        value: record.formattedCoordinates,
+                        onCopy: () {
+                          Clipboard.setData(ClipboardData(text: record.formattedCoordinates));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Coordinates copied to clipboard')),
+                          );
+                        },
+                      ),
+                      if (record.locationName != null && record.locationName!.isNotEmpty) ...[
+                        const Divider(height: 1),
+                        _buildDetailRow(
+                          icon: Icons.place_outlined,
+                          label: 'Location Area',
+                          value: record.locationName!,
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),

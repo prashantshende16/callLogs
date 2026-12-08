@@ -35,6 +35,10 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         const val COL_DATE = "date"
         const val COL_DURATION = "duration"
         const val COL_AUDIO_PATH = "audio_path"
+        const val COL_LATITUDE = "latitude"
+        const val COL_LONGITUDE = "longitude"
+        const val COL_LOCATION_NAME = "location_name"
+        const val COL_LOCATION_SOURCE = "location_source"
 
         @Volatile
         private var instance: NativeDatabaseHelper? = null
@@ -72,6 +76,10 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 $COL_DATE INTEGER NOT NULL,
                 $COL_DURATION INTEGER NOT NULL,
                 $COL_AUDIO_PATH TEXT,
+                $COL_LATITUDE REAL,
+                $COL_LONGITUDE REAL,
+                $COL_LOCATION_NAME TEXT,
+                $COL_LOCATION_SOURCE TEXT,
                 UNIQUE($COL_NUMBER, $COL_DATE) ON CONFLICT REPLACE
             )
             """.trimIndent()
@@ -84,10 +92,19 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        try {
-            db.execSQL("ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_AUDIO_PATH TEXT")
-        } catch (_: Exception) {
-            // Column already exists
+        val alterColumns = listOf(
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_AUDIO_PATH TEXT",
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LATITUDE REAL",
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LONGITUDE REAL",
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_NAME TEXT",
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_SOURCE TEXT"
+        )
+        for (sql in alterColumns) {
+            try {
+                db.execSQL(sql)
+            } catch (_: Exception) {
+                // Column already exists
+            }
         }
     }
 
@@ -488,6 +505,86 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         } catch (e: Exception) {
             Log.e(TAG, "Error in getLatestCall: ${e.message}")
             null
+        }
+    }
+
+    /**
+     * Updates the captured coordinates and location metadata for a specific call record.
+     */
+    fun updateCallLocation(
+        number: String?,
+        date: Long,
+        latitude: Double,
+        longitude: Double,
+        locationName: String?,
+        locationSource: String
+    ): Int {
+        return try {
+            val db = writableDatabase
+            val values = ContentValues().apply {
+                put(COL_LATITUDE, latitude)
+                put(COL_LONGITUDE, longitude)
+                if (!locationName.isNullOrBlank()) {
+                    put(COL_LOCATION_NAME, locationName)
+                }
+                put(COL_LOCATION_SOURCE, locationSource)
+            }
+
+            var rows = 0
+            if (!number.isNullOrBlank() && number != "Unknown") {
+                val cleanNumber = number.trim()
+                val minDate = if (date > 0) date - 180_000L else System.currentTimeMillis() - 300_000L
+                val maxDate = if (date > 0) date + 180_000L else System.currentTimeMillis() + 300_000L
+
+                val digits = cleanNumber.replace(Regex("[^0-9]"), "")
+                val last10 = if (digits.length >= 10) digits.takeLast(10) else digits
+
+                rows = db.update(
+                    TABLE_CALL_RECORDS,
+                    values,
+                    "($COL_NUMBER = ? OR $COL_NUMBER LIKE ? OR ? LIKE '%' || $COL_NUMBER) AND $COL_DATE >= ? AND $COL_DATE <= ?",
+                    arrayOf(cleanNumber, "%$last10", cleanNumber, minDate.toString(), maxDate.toString())
+                )
+            }
+
+            if (rows == 0 && date > 0) {
+                val minDate = date - 180_000L
+                val maxDate = date + 180_000L
+                rows = db.update(
+                    TABLE_CALL_RECORDS,
+                    values,
+                    "$COL_DATE >= ? AND $COL_DATE <= ?",
+                    arrayOf(minDate.toString(), maxDate.toString())
+                )
+            }
+
+            if (rows == 0) {
+                db.query(
+                    TABLE_CALL_RECORDS,
+                    arrayOf(COL_ID),
+                    null,
+                    null,
+                    null,
+                    null,
+                    "$COL_DATE DESC LIMIT 1"
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val latestId = cursor.getLong(0)
+                        rows = db.update(
+                            TABLE_CALL_RECORDS,
+                            values,
+                            "$COL_ID = ?",
+                            arrayOf(latestId.toString())
+                        )
+                    }
+                }
+            }
+
+            Log.d(TAG, "updateCallLocation: Updated $rows rows -> ($latitude, $longitude) [$locationSource] $locationName")
+            rows
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed in updateCallLocation: ${e.message}", e)
+            0
         }
     }
 }

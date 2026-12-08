@@ -16,6 +16,10 @@ class DatabaseHelper {
   static const String colDate = 'date';
   static const String colDuration = 'duration';
   static const String colAudioPath = 'audio_path';
+  static const String colLatitude = 'latitude';
+  static const String colLongitude = 'longitude';
+  static const String colLocationName = 'location_name';
+  static const String colLocationSource = 'location_source';
 
   // Singleton instance
   DatabaseHelper._internal();
@@ -38,9 +42,17 @@ class DatabaseHelper {
       version: _databaseVersion,
       onCreate: _onCreate,
       onOpen: (db) async {
-        try {
-          await db.execute('ALTER TABLE $tableCallRecords ADD COLUMN $colAudioPath TEXT');
-        } catch (_) {}
+        for (final sql in [
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colAudioPath TEXT',
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colLatitude REAL',
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colLongitude REAL',
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colLocationName TEXT',
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colLocationSource TEXT',
+        ]) {
+          try {
+            await db.execute(sql);
+          } catch (_) {}
+        }
       },
     );
   }
@@ -56,6 +68,10 @@ class DatabaseHelper {
         $colDate INTEGER NOT NULL,
         $colDuration INTEGER NOT NULL,
         $colAudioPath TEXT,
+        $colLatitude REAL,
+        $colLongitude REAL,
+        $colLocationName TEXT,
+        $colLocationSource TEXT,
         UNIQUE($colNumber, $colDate) ON CONFLICT REPLACE
       )
     ''');
