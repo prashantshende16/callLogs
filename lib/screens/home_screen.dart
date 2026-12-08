@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import '../providers/call_record_provider.dart';
 import '../providers/settings_provider.dart';
@@ -33,16 +34,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       recordProvider.loadRecords();
       recordProvider.startListeningToNativeEvents();
 
-      // Ensure foreground service is refreshed with Microphone FGS capability while app is in foreground
+      // Ensure foreground service is refreshed with Microphone / Location FGS capability
       if (settings.isMonitoringEnabled) {
         NativeCallService.startMonitoring();
       }
+
+      // Prompt once for GPS location permission if not yet granted (falls back to Wi-Fi/Mobile IP if denied or off)
+      _ensureLocationPermission(settings.isMonitoringEnabled);
 
       // Trigger one-time initial sync from device call log if not done yet
       if (!settings.hasInitialSyncDone) {
         recordProvider.syncHistoricalCallLogs().then((_) => settings.markInitialSyncDone());
       }
     });
+  }
+
+  Future<void> _ensureLocationPermission(bool monitoringEnabled) async {
+    try {
+      final status = await Permission.locationWhenInUse.status;
+      if (status.isDenied) {
+        final result = await Permission.locationWhenInUse.request();
+        if (result.isGranted && monitoringEnabled) {
+          await NativeCallService.startMonitoring();
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _checkRecordingPermissions() async {
