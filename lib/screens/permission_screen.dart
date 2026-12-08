@@ -165,6 +165,14 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
                           'Detects and copies native dialer voice recordings into protected app storage.',
                       isGranted: permProvider.isAudioGranted,
                     ),
+                    const SizedBox(height: 12),
+                    _buildPermissionItem(
+                      icon: Icons.location_on_rounded,
+                      title: 'GPS Location (ACCESS_FINE_LOCATION)',
+                      description:
+                          'Records accurate GPS coordinates when a call connects (falls back to Wi-Fi / Mobile IP if disabled).',
+                      isGranted: permProvider.isLocationGranted,
+                    ),
                     const SizedBox(height: 16),
 
                     // Privacy notice box

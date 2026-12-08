@@ -9,6 +9,7 @@ import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.CancellationSignal
 import android.util.Log
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -54,11 +55,16 @@ object CallLocationHelper {
 
         Thread {
             try {
-                // 1. Try Device Location (GPS / Network) if enabled & permission granted
+                // 1. Try Device Location (GPS / Fused / Network) if enabled & permission granted
                 val deviceLoc = tryGetDeviceLocation(appContext)
                 if (deviceLoc != null) {
                     val areaName = reverseGeocode(appContext, deviceLoc.latitude, deviceLoc.longitude)
-                    val src = if (deviceLoc.provider == LocationManager.GPS_PROVIDER) "GPS" else "Device Network"
+                    val accText = if (deviceLoc.hasAccuracy()) " (±${deviceLoc.accuracy.toInt()}m)" else ""
+                    val src = when (deviceLoc.provider) {
+                        LocationManager.GPS_PROVIDER -> "GPS$accText"
+                        "fused" -> "Fused GPS$accText"
+                        else -> "Device Network$accText"
+                    }
                     NativeDatabaseHelper.getInstance(appContext).updateCallLocation(
                         number = safeNum,
                         date = refTime,
@@ -114,45 +120,78 @@ object CallLocationHelper {
         }
         if (!isLocationEnabled) return null
 
-        // Check fresh last-known location (< 5 minutes old)
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-        var bestLast: Location? = null
-        val fiveMinAgo = System.currentTimeMillis() - 5 * 60_000L
+        // 1. Only use cached last-known location immediately if it is very fresh (<= 30s) AND accurate (<= 50m)
+        val providers = buildList {
+            if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) add(LocationManager.GPS_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) add(LocationManager.NETWORK_PROVIDER)
+        }
+
+        val thirtySecAgo = System.currentTimeMillis() - 30_000L
+        var bestFreshCache: Location? = null
         for (provider in providers) {
             try {
-                if (!lm.isProviderEnabled(provider)) continue
                 val loc = lm.getLastKnownLocation(provider)
-                if (loc != null && loc.time >= fiveMinAgo) {
-                    if (bestLast == null || loc.time > bestLast.time) {
-                        bestLast = loc
+                if (loc != null && loc.time >= thirtySecAgo && loc.hasAccuracy() && loc.accuracy <= 50f) {
+                    if (bestFreshCache == null || loc.accuracy < bestFreshCache.accuracy) {
+                        bestFreshCache = loc
                     }
                 }
             } catch (_: SecurityException) {}
         }
-        if (bestLast != null) return bestLast
+        if (bestFreshCache != null) return bestFreshCache
 
-        // Request a fresh single fix on Android 11+ (API 30+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val activeProvider = when {
-                hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-                else -> null
-            }
-            if (activeProvider != null) {
-                var freshLoc: Location? = null
-                val latch = CountDownLatch(1)
+        // 2. Request a fresh live high-accuracy fix (Android 11+ / API 30+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
+            val candidates = mutableListOf<Location>()
+            val latch = CountDownLatch(providers.size)
+            val signals = mutableListOf<CancellationSignal>()
+
+            for (provider in providers) {
+                val signal = CancellationSignal()
+                signals.add(signal)
                 try {
-                    lm.getCurrentLocation(activeProvider, null, context.mainExecutor) { loc ->
-                        freshLoc = loc
+                    lm.getCurrentLocation(provider, signal, context.mainExecutor) { loc ->
+                        if (loc != null) {
+                            synchronized(candidates) { candidates.add(loc) }
+                        }
                         latch.countDown()
                     }
-                    latch.await(4, TimeUnit.SECONDS)
-                } catch (_: Exception) {}
-                if (freshLoc != null) return freshLoc
+                } catch (_: Exception) {
+                    latch.countDown()
+                }
+            }
+
+            try {
+                latch.await(7, TimeUnit.SECONDS)
+            } catch (_: Exception) {}
+            for (s in signals) {
+                try { s.cancel() } catch (_: Exception) {}
+            }
+
+            if (candidates.isNotEmpty()) {
+                // Pick the most accurate fix (lowest accuracy in meters)
+                return candidates.minByOrNull { if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE }
             }
         }
 
-        return null
+        // 3. Fallback: most accurate cached fix within last 5 minutes
+        val fiveMinAgo = System.currentTimeMillis() - 5 * 60_000L
+        var bestFallback: Location? = null
+        for (provider in providers + LocationManager.PASSIVE_PROVIDER) {
+            try {
+                if (!lm.isProviderEnabled(provider)) continue
+                val loc = lm.getLastKnownLocation(provider)
+                if (loc != null && loc.time >= fiveMinAgo) {
+                    if (bestFallback == null || loc.accuracy < bestFallback.accuracy) {
+                        bestFallback = loc
+                    }
+                }
+            } catch (_: SecurityException) {}
+        }
+        return bestFallback
     }
 
     /**
