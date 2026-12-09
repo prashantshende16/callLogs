@@ -9,6 +9,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * NativeAudioScanner
@@ -397,15 +400,58 @@ object NativeAudioScanner {
      * Copies an audio Uri directly into the app's protected storage:
      * /Android/data/com.example.call_logger/files/recordings/
      */
+    /**
+     * Builds standardized recording filename:
+     * r_cal_YYYY-MM-DD-HH-mm-ss_<mobileNumber>.<ext>
+     * Example: r_cal_2026-12-09-17-22-45_+918983587710.mp3
+     */
+    fun buildRecordingFileName(
+        number: String?,
+        extension: String = "mp3",
+        timestampMs: Long = System.currentTimeMillis()
+    ): String {
+        val dateStr = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date(timestampMs))
+        val safeNumber = (number ?: "").replace(Regex("[^0-9+]"), "").ifEmpty { "unknown" }
+        val cleanExt = extension.trimStart('.').lowercase().ifEmpty { "mp3" }
+        return "r_cal_${dateStr}_${safeNumber}.$cleanExt"
+    }
+
+    /**
+     * If a recording was initially saved with "_unknown." (when number wasn't available at OFFHOOK),
+     * renames it cleanly once the real mobile number is known from CallLog.
+     */
+    fun renameRecordingWithNumber(
+        existingPath: String,
+        number: String?,
+        timestampMs: Long = System.currentTimeMillis()
+    ): String {
+        val safeNumber = (number ?: "").replace(Regex("[^0-9+]"), "")
+        if (safeNumber.isEmpty()) return existingPath
+        return try {
+            val srcFile = File(existingPath)
+            if (!srcFile.exists() || !srcFile.name.contains("_unknown.")) return existingPath
+            val ext = srcFile.extension.ifEmpty { "mp3" }
+            val newName = buildRecordingFileName(safeNumber, ext, timestampMs)
+            val destFile = File(srcFile.parentFile, newName)
+            if (srcFile.renameTo(destFile)) {
+                Log.d(TAG, "Renamed recording to include number: ${destFile.absolutePath}")
+                destFile.absolutePath
+            } else {
+                existingPath
+            }
+        } catch (_: Exception) {
+            existingPath
+        }
+    }
+
     fun copyUriToAppStorage(context: Context, contentUri: Uri, originalName: String, number: String): String? {
         return try {
             val appRecordingsDir = File(context.getExternalFilesDir(null), "recordings").apply {
                 if (!exists()) mkdirs()
                 File(this, ".nomedia").let { if (!it.exists()) try { it.createNewFile() } catch (_: Exception) {} }
             }
-            val safeNumber = number.replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
             val ext = originalName.substringAfterLast('.', "m4a").lowercase()
-            val backupFileName = "backup_${safeNumber}_${System.currentTimeMillis()}.$ext"
+            val backupFileName = buildRecordingFileName(number, ext)
             val destFile = File(appRecordingsDir, backupFileName)
 
             context.contentResolver.openInputStream(contentUri)?.use { input ->
@@ -449,9 +495,8 @@ object NativeAudioScanner {
                 return sourceFile.absolutePath
             }
 
-            val safeNumber = number.replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
             val extension = sourceFile.extension.ifEmpty { "m4a" }
-            val backupFileName = "backup_${safeNumber}_${System.currentTimeMillis()}.$extension"
+            val backupFileName = buildRecordingFileName(number, extension)
             val destFile = File(appRecordingsDir, backupFileName)
 
             sourceFile.copyTo(destFile, overwrite = true)

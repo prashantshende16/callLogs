@@ -34,6 +34,8 @@ object CallRecordingWatcher {
     private var lastHandledPath: String? = null
     @Volatile
     private var lastHandledTimeMs: Long = 0L
+    @Volatile
+    private var lastSystemAttachedCallDate: Long = 0L
 
     @Synchronized
     fun start(context: Context) {
@@ -146,9 +148,10 @@ object CallRecordingWatcher {
                 // Only attach if the call occurred recently (within 10 minutes)
                 // and doesn't already have a system-copied backup_ recording
                 val callEnd = callDate + (callDur * 1000L)
-                if (callDate > 0 && (now - callEnd) <= 10 * 60_000L && !existingAudio.contains("/backup_")) {
+                if (callDate > 0 && (now - callEnd) <= 10 * 60_000L && lastSystemAttachedCallDate != callDate) {
                     val copied = NativeAudioScanner.backupFileToAppStorage(context, file, callNumber)
                     if (!copied.isNullOrBlank()) {
+                        lastSystemAttachedCallDate = callDate
                         helper.updateAudioPath(callNumber, callDate, copied)
                         Log.d(TAG, "FileObserver copied & linked system recording: $copied")
                         CallMonitorService.notifyFlutterCallLogged()
@@ -176,7 +179,7 @@ object CallRecordingWatcher {
                 val existingAudio = (latest["audio_path"] as? String) ?: ""
 
                 val callEnd = callDate + (callDur * 1000L)
-                if (callDate > 0 && (System.currentTimeMillis() - callEnd) <= 10 * 60_000L && !existingAudio.contains("/backup_")) {
+                if (callDate > 0 && (System.currentTimeMillis() - callEnd) <= 10 * 60_000L && lastSystemAttachedCallDate != callDate) {
                     val copied = NativeAudioScanner.findRecordingForCall(
                         context,
                         callNumber,
@@ -184,6 +187,7 @@ object CallRecordingWatcher {
                         maxOf(callEnd, System.currentTimeMillis())
                     )
                     if (!copied.isNullOrBlank()) {
+                        lastSystemAttachedCallDate = callDate
                         helper.updateAudioPath(callNumber, callDate, copied)
                         Log.d(TAG, "MediaStore observer copied & linked system recording: $copied")
                         CallMonitorService.notifyFlutterCallLogged()

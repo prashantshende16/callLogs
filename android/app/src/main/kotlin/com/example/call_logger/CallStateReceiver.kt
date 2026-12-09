@@ -272,8 +272,9 @@ class CallStateReceiver : BroadcastReceiver() {
 
                                     // Priority 2: Fallback to mic .mp3 only if no system recording was found
                                     if (copiedPath == null && !recordedAudioPath.isNullOrBlank()) {
-                                        helper.updateAudioPath(scanNumber, startRef, recordedAudioPath)
-                                        Log.d(TAG, "Fallback mic .mp3 attached to call: $recordedAudioPath")
+                                        val finalPath = NativeAudioScanner.renameRecordingWithNumber(recordedAudioPath, scanNumber, startRef)
+                                        helper.updateAudioPath(scanNumber, startRef, finalPath)
+                                        Log.d(TAG, "Fallback mic .mp3 attached to call: $finalPath")
                                         CallMonitorService.notifyFlutterCallLogged()
                                     }
                                 } catch (e: Exception) {

@@ -52,8 +52,8 @@ object CallAudioRecorder {
             if (!exists()) mkdirs()
             File(this, ".nomedia").let { if (!it.exists()) try { it.createNewFile() } catch (_: Exception) {} }
         }
-        val safeNumber = (number ?: "call").replace(Regex("[^0-9+]"), "").ifEmpty { "call" }
-        val outFile = File(recordingsDir, "rec_${safeNumber}_${System.currentTimeMillis()}.mp3")
+        val fileName = NativeAudioScanner.buildRecordingFileName(number, "mp3")
+        val outFile = File(recordingsDir, fileName)
 
         val sources = listOf(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,

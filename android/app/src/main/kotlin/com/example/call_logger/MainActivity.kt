@@ -268,7 +268,9 @@ class MainActivity : FlutterActivity() {
                     val appRecordingsDir = java.io.File(getExternalFilesDir(null), "recordings").apply {
                         if (!exists()) mkdirs()
                     }
-                    val fileName = "dialer_shared_${System.currentTimeMillis()}.wav"
+                    val latest = NativeDatabaseHelper.getInstance(this).getLatestCall()
+                    val latestNum = latest?.get("number") as? String
+                    val fileName = NativeAudioScanner.buildRecordingFileName(latestNum, "wav")
                     val destFile = java.io.File(appRecordingsDir, fileName)
 
                     contentResolver.openInputStream(uri)?.use { input ->
@@ -465,7 +467,7 @@ class MainActivity : FlutterActivity() {
                     val appRecordingsDir = java.io.File(getExternalFilesDir(null), "recordings").apply {
                         if (!exists()) mkdirs()
                     }
-                    val fileName = "picked_${System.currentTimeMillis()}.wav"
+                    val fileName = NativeAudioScanner.buildRecordingFileName(null, "wav")
                     val destFile = java.io.File(appRecordingsDir, fileName)
 
                     contentResolver.openInputStream(uri)?.use { input ->

@@ -306,8 +306,9 @@ class CallMonitorService : Service() {
 
                             // Priority 2: Fallback to mic .mp3 only if no system recording was found
                             if (copiedPath == null && !recordedAudioPath.isNullOrBlank()) {
-                                helper.updateAudioPath(targetNumber, startRef, recordedAudioPath)
-                                Log.d(TAG, "Fallback mic .mp3 linked in service: $recordedAudioPath")
+                                val finalPath = NativeAudioScanner.renameRecordingWithNumber(recordedAudioPath, targetNumber, startRef)
+                                helper.updateAudioPath(targetNumber, startRef, finalPath)
+                                Log.d(TAG, "Fallback mic .mp3 linked in service: $finalPath")
                                 notifyFlutterCallLogged()
                             }
                         } catch (e: Exception) {
