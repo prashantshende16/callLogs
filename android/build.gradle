@@ -10,15 +10,19 @@ subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
 subprojects {
-    project.evaluationDependsOn(":app")
-}
-
-subprojects {
-    project.plugins.withId("com.android.library") {
-        if (project.android.namespace == null) {
-            project.android.namespace = project.group ?: "com.example.${project.name}"
+    if (project.name != "app") {
+        project.afterEvaluate {
+            if (project.plugins.hasPlugin("com.android.library")) {
+                if (project.android.namespace == null) {
+                    project.android.namespace = project.group ?: "com.example.${project.name}"
+                }
+                project.android.compileSdkVersion 36
+            }
         }
     }
+}
+subprojects {
+    project.evaluationDependsOn(":app")
 }
 
 tasks.register("clean", Delete) {
