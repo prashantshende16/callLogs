@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../providers/call_record_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/database_helper.dart';
 import '../services/export_service.dart';
 import '../services/native_call_service.dart';
 import 'pin_lock_screen.dart';
@@ -44,6 +46,153 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ? ExportService.buildCsvContent(recordProvider.records)
         : null;
 
+    await _runZipCompressionAndShare(
+      csvContent: csvContent,
+      emptyMessage: 'No recording files or call data found to compress.',
+    );
+  }
+
+  Future<void> _exportRecordingsZipByDateRange() async {
+    DateTime fromDate = DateTime.now().subtract(const Duration(days: 7));
+    DateTime toDate = DateTime.now();
+    final dateFmt = DateFormat('dd MMM yyyy');
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.date_range_rounded, color: Color(0xFF2563EB)),
+                  SizedBox(width: 8),
+                  Text('Select Date Range', style: TextStyle(fontSize: 18)),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Choose From and To dates to compress matching call recordings into a .zip file.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 16),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    leading: const Icon(Icons.calendar_today_rounded, size: 20, color: Color(0xFF2563EB)),
+                    title: const Text('From Date', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                    subtitle: Text(
+                      dateFmt.format(fromDate),
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    ),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: fromDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime.now(),
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          fromDate = picked;
+                          if (toDate.isBefore(fromDate)) {
+                            toDate = fromDate;
+                          }
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    leading: const Icon(Icons.event_rounded, size: 20, color: Color(0xFF2563EB)),
+                    title: const Text('To Date', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                    subtitle: Text(
+                      dateFmt.format(toDate),
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    ),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: toDate.isBefore(fromDate) ? fromDate : toDate,
+                        firstDate: fromDate,
+                        lastDate: DateTime.now(),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => toDate = picked);
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton.icon(
+                  icon: const Icon(Icons.folder_zip_outlined, size: 18),
+                  label: const Text('Create .zip'),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    // Query SQLite call_records between start-of-day(fromDate) and end-of-day(toDate) epoch ms
+    final matchingRecords = await DatabaseHelper.instance.getAll(
+      startDate: fromDate,
+      endDate: toDate,
+    );
+
+    final audioPaths = matchingRecords
+        .map((r) => r.audioPath)
+        .where((p) => p != null && p.trim().isNotEmpty)
+        .cast<String>()
+        .toList();
+
+    final fromStr = DateFormat('yyyyMMdd').format(fromDate);
+    final toStr = DateFormat('yyyyMMdd').format(toDate);
+
+    if (audioPaths.isEmpty && matchingRecords.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No call records or recordings found between ${dateFmt.format(fromDate)} and ${dateFmt.format(toDate)}.')),
+        );
+      }
+      return;
+    }
+
+    final csvContent = matchingRecords.isNotEmpty
+        ? ExportService.buildCsvContent(matchingRecords)
+        : null;
+
+    await _runZipCompressionAndShare(
+      csvContent: csvContent,
+      audioPaths: audioPaths,
+      zipLabel: '${fromStr}_to_$toStr',
+      emptyMessage: 'No call recording files found between ${dateFmt.format(fromDate)} and ${dateFmt.format(toDate)}.',
+    );
+  }
+
+  Future<void> _runZipCompressionAndShare({
+    String? csvContent,
+    List<String>? audioPaths,
+    String? zipLabel,
+    required String emptyMessage,
+  }) async {
     // Show compressing progress dialog
     showDialog(
       context: context,
@@ -59,13 +208,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
 
-    final result = await NativeCallService.createRecordingsZip(csvContent: csvContent);
+    final result = await NativeCallService.createRecordingsZip(
+      csvContent: csvContent,
+      audioPaths: audioPaths,
+      zipLabel: zipLabel,
+    );
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop(); // Close progress dialog
 
     if (result == null || (result['zipPath'] as String? ?? '').isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No recording files or call data found to compress.')),
+        SnackBar(content: Text(emptyMessage)),
       );
       return;
     }
@@ -367,6 +520,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: const Text('Export All Recordings (.zip)'),
                   subtitle: const Text('Compress all voice recordings & logs into .zip and share'),
                   onTap: _exportRecordingsZip,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.date_range_outlined, color: Color(0xFF2563EB)),
+                  title: const Text('Export Recordings by Date Range (.zip)'),
+                  subtitle: const Text('Select From & To dates to zip & share matching recordings'),
+                  onTap: _exportRecordingsZipByDateRange,
                 ),
                 const Divider(height: 1),
                 ListTile(

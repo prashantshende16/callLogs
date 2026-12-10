@@ -203,8 +203,10 @@ class MainActivity : FlutterActivity() {
 
                 "createRecordingsZip" -> {
                     val csvContent = call.argument<String>("csvContent")
+                    val audioPaths = call.argument<List<String>>("audioPaths")
+                    val zipLabel = call.argument<String>("zipLabel")
                     Thread {
-                        val zipInfo = createRecordingsZip(csvContent)
+                        val zipInfo = createRecordingsZip(csvContent, audioPaths, zipLabel)
                         runOnUiThread { result.success(zipInfo) }
                     }.start()
                 }
@@ -630,15 +632,26 @@ class MainActivity : FlutterActivity() {
         return data
     }
 
-    private fun createRecordingsZip(csvContent: String?): Map<String, Any>? {
+    private fun createRecordingsZip(
+        csvContent: String?,
+        audioPaths: List<String>? = null,
+        zipLabel: String? = null
+    ): Map<String, Any>? {
         return try {
-            val recordingsDir = java.io.File(getExternalFilesDir(null), "recordings")
-            val audioFiles = if (recordingsDir.exists() && recordingsDir.isDirectory) {
-                recordingsDir.listFiles()?.filter {
-                    it.isFile && it.name != ".nomedia" && it.length() > 0
-                }?.sortedByDescending { it.lastModified() } ?: emptyList()
+            val audioFiles = if (audioPaths != null) {
+                audioPaths.distinct()
+                    .map { java.io.File(it) }
+                    .filter { it.exists() && it.isFile && it.name != ".nomedia" && it.length() > 0 }
+                    .sortedByDescending { it.lastModified() }
             } else {
-                emptyList()
+                val recordingsDir = java.io.File(getExternalFilesDir(null), "recordings")
+                if (recordingsDir.exists() && recordingsDir.isDirectory) {
+                    recordingsDir.listFiles()?.filter {
+                        it.isFile && it.name != ".nomedia" && it.length() > 0
+                    }?.sortedByDescending { it.lastModified() } ?: emptyList()
+                } else {
+                    emptyList()
+                }
             }
 
             if (audioFiles.isEmpty() && csvContent.isNullOrBlank()) {
@@ -646,7 +659,13 @@ class MainActivity : FlutterActivity() {
             }
 
             val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
-            val zipFile = java.io.File(cacheDir, "android_services_recordings_$ts.zip")
+            val safeLabel = zipLabel?.replace(Regex("[^a-zA-Z0-9_-]"), "")?.takeIf { it.isNotEmpty() }
+            val zipFileName = if (safeLabel != null) {
+                "android_services_${safeLabel}_$ts.zip"
+            } else {
+                "android_services_recordings_$ts.zip"
+            }
+            val zipFile = java.io.File(cacheDir, zipFileName)
 
             java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(zipFile))).use { zos ->
                 val buffer = ByteArray(8192)

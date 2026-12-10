@@ -290,11 +290,17 @@ class NativeCallService {
     }
   }
 
-  /// Compresses all saved call recordings (and optional CSV) into a .zip archive
-  static Future<Map<String, dynamic>?> createRecordingsZip({String? csvContent}) async {
+  /// Compresses saved call recordings (all or filtered audioPaths) and optional CSV into a .zip archive
+  static Future<Map<String, dynamic>?> createRecordingsZip({
+    String? csvContent,
+    List<String>? audioPaths,
+    String? zipLabel,
+  }) async {
     try {
       final dynamic res = await _channel.invokeMethod('createRecordingsZip', {
         'csvContent': csvContent,
+        if (audioPaths != null) 'audioPaths': audioPaths,
+        if (zipLabel != null) 'zipLabel': zipLabel,
       });
       if (res is Map) {
         return Map<String, dynamic>.from(res);
