@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/call_record.dart';
 import '../services/call_log_service.dart';
 import '../services/database_helper.dart';
+import '../services/firebase_service.dart';
 import '../services/native_call_service.dart';
 
 /// CallRecordProvider manages the UI state of call records in Call Log Keeper,
@@ -112,6 +113,27 @@ class CallRecordProvider with ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+      // Non-blocking background sync of new call logs to Firebase Firestore (free Spark tier)
+      syncToFirebase(onlyNew: true);
+    }
+  }
+
+  /// Pushes call log metadata (without audio files) to Firebase Firestore
+  Future<int> syncToFirebase({bool onlyNew = false}) async {
+    if (!FirebaseService.instance.isReady || !FirebaseService.instance.cloudSyncEnabled) {
+      return 0;
+    }
+    try {
+      final allRecords = await DatabaseHelper.instance.getAll();
+      return await FirebaseService.instance.syncCallLogsToFirestore(
+        allRecords,
+        onlyNewSinceLastSync: onlyNew,
+      );
+    } catch (e) {
+      if (kDebugMode) {
+        print('Firebase call log sync error: $e');
+      }
+      return 0;
     }
   }
 

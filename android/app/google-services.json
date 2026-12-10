@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "150443702844",
+    "project_id": "accesscontrol-6547e",
+    "storage_bucket": "accesscontrol-6547e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:150443702844:android:a7783f6948bae55d902139",
+        "android_client_info": {
+          "package_name": "com.example.call_logger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCbDMV6-t7EO25LP1UvU8GU5_mYLWiS3sc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

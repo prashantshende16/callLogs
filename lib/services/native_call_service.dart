@@ -311,6 +311,13 @@ class NativeCallService {
     }
   }
 
+  /// Dismisses tapped FCM notifications without clearing the foreground monitor notification
+  static Future<void> clearFcmNotifications() async {
+    try {
+      await _channel.invokeMethod('clearFcmNotifications');
+    } catch (_) {}
+  }
+
   /// Retrieves real-time device diagnostics (battery, storage, network, memory)
   static Future<Map<String, dynamic>> getSystemDiagnostics() async {
     try {

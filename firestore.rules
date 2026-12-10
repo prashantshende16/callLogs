@@ -1,0 +1,237 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: devices
+    // Document ID: {uid} (matches Firebase Auth UID, including Anonymous Auth)
+    // Fields:
+    //   - uid: string (required, immutable, must equal {uid} and request.auth.uid)
+    //   - fcmToken: string (required, 0..512 chars)
+    //   - platform: string (required, 1..32 chars)
+    //   - manufacturer: string (required, 1..100 chars)
+    //   - model: string (required, 1..100 chars)
+    //   - androidVersion: string (required, 1..32 chars)
+    //   - appVersion: string (required, 1..32 chars)
+    //   - registeredAt: timestamp (required, immutable)
+    //   - lastActiveAt: timestamp (required)
+    //   - deviceStatus: string (required, 1..32 chars)
+    //   - cloudSyncEnabled: bool (required)
+    //
+    // Subcollection: devices/{uid}/call_logs
+    // Document ID: {logId}
+    // Fields:
+    //   - number: string (required, 1..64 chars)
+    //   - name: string | null (optional/nullable, 0..200 chars)
+    //   - type: int (required, 1..10)
+    //   - callType: string (required, enum: incoming|outgoing|missed|rejected|blocked|voicemail|unknown)
+    //   - date: int (required, >= 0, epoch ms)
+    //   - duration: int (required, 0..864000, seconds)
+    //   - hasAudio: bool (required)
+    //   - latitude: number | null (optional/nullable, -90.0..90.0)
+    //   - longitude: number | null (optional/nullable, -180.0..180.0)
+    //   - locationName: string | null (optional/nullable, 0..500 chars)
+    //   - locationSource: string | null (optional/nullable, 0..100 chars)
+    //   - syncedAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated (supports Anonymous Auth)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if authenticated user owns the resource by path {uid}
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate string length on request.resource.data
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate optional/nullable string field
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate optional/nullable numeric field within range
+    function isValidOptionalNullableNumberInRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number &&
+         data[field] >= minVal &&
+         data[field] <= maxVal);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidDevice(data, uid) {
+      let allFields = [
+        'uid',
+        'fcmToken',
+        'platform',
+        'manufacturer',
+        'model',
+        'androidVersion',
+        'appVersion',
+        'registeredAt',
+        'lastActiveAt',
+        'deviceStatus',
+        'cloudSyncEnabled'
+      ];
+      return hasRequiredFields(allFields) &&
+        hasOnlyAllowedFields(allFields) &&
+        data.uid is string && data.uid == uid &&
+        validStringLength('fcmToken', 0, 512) &&
+        validStringLength('platform', 1, 32) &&
+        validStringLength('manufacturer', 1, 100) &&
+        validStringLength('model', 1, 100) &&
+        validStringLength('androidVersion', 1, 32) &&
+        validStringLength('appVersion', 1, 32) &&
+        data.registeredAt is timestamp &&
+        data.lastActiveAt is timestamp &&
+        validStringLength('deviceStatus', 1, 32) &&
+        data.cloudSyncEnabled is bool;
+    }
+
+    function isValidCallLog(data) {
+      let requiredFields = [
+        'number',
+        'type',
+        'callType',
+        'date',
+        'duration',
+        'hasAudio',
+        'syncedAt'
+      ];
+      let allowedFields = [
+        'number',
+        'name',
+        'type',
+        'callType',
+        'date',
+        'duration',
+        'hasAudio',
+        'latitude',
+        'longitude',
+        'locationName',
+        'locationSource',
+        'syncedAt'
+      ];
+      let validCallTypes = [
+        'incoming',
+        'outgoing',
+        'missed',
+        'rejected',
+        'blocked',
+        'voicemail',
+        'unknown'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        validStringLength('number', 1, 64) &&
+        isValidOptionalNullableString(data, 'name', 0, 200) &&
+        data.type is int && data.type >= 1 && data.type <= 10 &&
+        data.callType is string && data.callType in validCallTypes &&
+        data.date is int && data.date >= 0 &&
+        data.duration is int && data.duration >= 0 && data.duration <= 864000 &&
+        data.hasAudio is bool &&
+        isValidOptionalNullableNumberInRange(data, 'latitude', -90.0, 90.0) &&
+        isValidOptionalNullableNumberInRange(data, 'longitude', -180.0, 180.0) &&
+        isValidOptionalNullableString(data, 'locationName', 0, 500) &&
+        isValidOptionalNullableString(data, 'locationSource', 0, 100) &&
+        data.syncedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /devices/{uid} {
+      // Only the owning authenticated user can read their device registration
+      allow read: if isOwner(uid);
+
+      // Only the owning authenticated user can register their device
+      allow create: if isOwner(uid) &&
+        uidUnchanged() &&
+        isValidDevice(request.resource.data, uid);
+
+      // Only the owning authenticated user can update their device,
+      // while preserving immutable uid and registeredAt
+      allow update: if isOwner(uid) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'registeredAt']) &&
+        isValidDevice(request.resource.data, uid);
+
+      // Device records cannot be deleted by clients
+      allow delete: if false;
+
+      match /call_logs/{logId} {
+        // Only the owning authenticated user can read, create, update, or delete their call logs
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid) &&
+          isValidCallLog(request.resource.data);
+
+        allow update: if isOwner(uid) &&
+          isValidCallLog(request.resource.data);
+
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

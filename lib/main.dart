@@ -1,3 +1,4 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
@@ -8,6 +9,8 @@ import 'screens/device_monitor_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/permission_screen.dart';
 import 'screens/pin_lock_screen.dart';
+import 'services/fcm_service.dart';
+import 'services/firebase_service.dart';
 import 'services/native_call_service.dart';
 
 void main() async {
@@ -15,6 +18,12 @@ void main() async {
 
   // Initialize native MethodChannel listeners
   NativeCallService.initialize();
+
+  // Initialize free-tier Firebase (Anonymous Auth, Firestore device registration, FCM).
+  // Fails gracefully if google-services.json is not configured yet.
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  await FirebaseService.instance.initialize();
+  await FcmService.initialize();
 
   runApp(
     MultiProvider(

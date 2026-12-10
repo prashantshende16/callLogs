@@ -6,6 +6,7 @@ import '../providers/call_record_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/database_helper.dart';
 import '../services/export_service.dart';
+import '../services/firebase_service.dart';
 import '../services/native_call_service.dart';
 import 'pin_lock_screen.dart';
 
@@ -428,6 +429,107 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text('Synced $count calls ($recCount recordings linked)')),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Cloud Sync (Firebase Free Spark Tier: Call Logs Only)
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Colors.grey.shade200),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.cloud_done_outlined, color: Color(0xFF2563EB), size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Cloud Sync (Firebase Free Tier)',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: FirebaseService.instance.isReady
+                              ? const Color(0xFFDCFCE7)
+                              : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          FirebaseService.instance.isReady ? 'Connected' : 'Setup Pending',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: FirebaseService.instance.isReady
+                                ? const Color(0xFF15803D)
+                                : const Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    FirebaseService.instance.isReady
+                        ? 'Device UID: ${FirebaseService.instance.uid}\nPushes call logs & coordinates to Firestore (no audio files).'
+                        : (FirebaseService.instance.lastError?.contains('CONFIGURATION_NOT_FOUND') == true
+                            ? 'Firebase Console setup needed: Open Authentication → Get started → Enable "Anonymous" sign-in, then tap Retry.'
+                            : (FirebaseService.instance.lastError ??
+                                'Add android/app/google-services.json from Firebase Console to enable free Firestore call log sync.')),
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Auto-Sync Call Logs', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Automatically push new call logs to Firestore', style: TextStyle(fontSize: 12)),
+                    value: FirebaseService.instance.cloudSyncEnabled,
+                    onChanged: (val) async {
+                      await FirebaseService.instance.setCloudSyncEnabled(val);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: Icon(FirebaseService.instance.isReady ? Icons.cloud_upload_outlined : Icons.refresh_rounded),
+                      label: Text(FirebaseService.instance.isReady ? 'Push Call Logs to Firebase Now' : 'Retry Firebase Connection'),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: () async {
+                        if (!FirebaseService.instance.isReady) {
+                          await FirebaseService.instance.initialize();
+                          if (mounted) setState(() {});
+                          if (!FirebaseService.instance.isReady) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(FirebaseService.instance.lastError ?? 'Firebase still not ready.')),
+                              );
+                            }
+                            return;
+                          }
+                        }
+                        final pushed = await recordProvider.syncToFirebase(onlyNew: false);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Pushed $pushed call log(s) to Firestore')),
                           );
                         }
                       },

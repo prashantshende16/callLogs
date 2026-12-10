@@ -44,6 +44,9 @@ class MainActivity : FlutterActivity() {
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         // Handle cold-start ACTION_SEND if launched via Google Dialer Share sheet
         handleSendIntent(intent)
+        if (intent?.extras?.containsKey("google.message_id") == true || intent?.extras?.containsKey("from") == true) {
+            clearNonServiceNotifications()
+        }
         methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startMonitoring" -> {
@@ -211,6 +214,11 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
 
+                "clearFcmNotifications" -> {
+                    clearNonServiceNotifications()
+                    result.success(true)
+                }
+
                 "pickAudioWithSystemPicker" -> {
                     pendingPickerResult = result
                     try {
@@ -253,7 +261,23 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.extras?.containsKey("google.message_id") == true || intent.extras?.containsKey("from") == true) {
+            clearNonServiceNotifications()
+        }
         handleSendIntent(intent)
+    }
+
+    private fun clearNonServiceNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                for (sbn in nm.activeNotifications) {
+                    if (sbn.id != CallMonitorService.NOTIFICATION_ID) {
+                        nm.cancel(sbn.tag, sbn.id)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     private fun handleSendIntent(intent: Intent?) {
