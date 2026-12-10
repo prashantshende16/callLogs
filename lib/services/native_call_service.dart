@@ -318,6 +318,49 @@ class NativeCallService {
     } catch (_) {}
   }
 
+  /// Checks if WhatsAppCallNotificationListener is enabled in Notification Access settings
+  static Future<bool> isNotificationListenerEnabled() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('isNotificationListenerEnabled');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opens Android Notification Access settings so user can enable WhatsApp call detection
+  static Future<bool> openNotificationListenerSettings() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('openNotificationListenerSettings');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns whether WhatsApp Detect Mode is enabled (default true)
+  static Future<bool> getWhatsAppDetectMode() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('getWhatsAppDetectMode');
+      return result ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Sets WhatsApp Detect Mode ON/OFF
+  static Future<bool> setWhatsAppDetectMode(bool enabled) async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>(
+        'setWhatsAppDetectMode',
+        {'enabled': enabled},
+      );
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Retrieves real-time device diagnostics (battery, storage, network, memory)
   static Future<Map<String, dynamic>> getSystemDiagnostics() async {
     try {

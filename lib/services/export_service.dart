@@ -29,6 +29,7 @@ class ExportService {
       'Longitude',
       'Location Name',
       'Location Source',
+      'WhatsApp Call',
       'Logged At (Formatted)',
     ]);
 
@@ -58,6 +59,7 @@ class ExportService {
         r.longitude ?? '',
         r.locationName ?? '',
         r.locationSource ?? '',
+        r.isWhatsapp ? 'Yes' : 'No',
         loggedDt,
       ]);
     }

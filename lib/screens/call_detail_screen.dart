@@ -611,6 +611,12 @@ class _CallDetailScreenState extends State<CallDetailScreen> {
                       label: 'Logged in SQLite',
                       value: createdString,
                     ),
+                    const Divider(height: 1),
+                    _buildDetailRow(
+                      icon: Icons.chat_outlined,
+                      label: 'WhatsApp Call',
+                      value: record.isWhatsapp ? 'Yes' : 'No',
+                    ),
                     if (record.id != null) ...[
                       const Divider(height: 1),
                       _buildDetailRow(

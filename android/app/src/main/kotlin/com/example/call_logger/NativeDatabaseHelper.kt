@@ -39,6 +39,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         const val COL_LONGITUDE = "longitude"
         const val COL_LOCATION_NAME = "location_name"
         const val COL_LOCATION_SOURCE = "location_source"
+        const val COL_IS_WHATSAPP = "is_whatsapp"
 
         @Volatile
         private var instance: NativeDatabaseHelper? = null
@@ -80,6 +81,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 $COL_LONGITUDE REAL,
                 $COL_LOCATION_NAME TEXT,
                 $COL_LOCATION_SOURCE TEXT,
+                $COL_IS_WHATSAPP INTEGER NOT NULL DEFAULT 0,
                 UNIQUE($COL_NUMBER, $COL_DATE) ON CONFLICT REPLACE
             )
             """.trimIndent()
@@ -97,7 +99,8 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
             "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LATITUDE REAL",
             "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LONGITUDE REAL",
             "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_NAME TEXT",
-            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_SOURCE TEXT"
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_SOURCE TEXT",
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_IS_WHATSAPP INTEGER NOT NULL DEFAULT 0"
         )
         for (sql in alterColumns) {
             try {
@@ -585,6 +588,101 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         } catch (e: Exception) {
             Log.e(TAG, "Failed in updateCallLocation: ${e.message}", e)
             0
+        }
+    }
+
+    /**
+     * Records a WhatsApp call start (incoming/outgoing) with is_whatsapp = 1.
+     */
+    fun recordWhatsAppCallStart(caller: String, type: Int, timestamp: Long): Long {
+        val cleanCaller = caller.trim().ifEmpty { "WhatsApp Call" }
+        return try {
+            val db = writableDatabase
+            val minDate = timestamp - 15_000L
+            val maxDate = timestamp + 15_000L
+
+            db.query(
+                TABLE_CALL_RECORDS,
+                arrayOf(COL_ID),
+                "$COL_NUMBER = ? AND $COL_IS_WHATSAPP = 1 AND $COL_DATE >= ? AND $COL_DATE <= ?",
+                arrayOf(cleanCaller, minDate.toString(), maxDate.toString()),
+                null,
+                null,
+                "$COL_DATE DESC LIMIT 1"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    return cursor.getLong(0)
+                }
+            }
+
+            val resolvedName = resolveContactName(context, cleanCaller) ?: cleanCaller
+            val values = ContentValues().apply {
+                put(COL_NUMBER, cleanCaller)
+                put(COL_NAME, resolvedName)
+                put(COL_TYPE, type)
+                put(COL_DATE, timestamp)
+                put(COL_DURATION, 0L)
+                put(COL_IS_WHATSAPP, 1)
+            }
+            val id = db.insertWithOnConflict(TABLE_CALL_RECORDS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            Log.d(TAG, "WhatsApp call start logged: id=$id, caller=$cleanCaller, type=$type")
+            id
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed in recordWhatsAppCallStart: ${e.message}", e)
+            -1L
+        }
+    }
+
+    /**
+     * Updates or inserts the completed WhatsApp call with final duration and type (e.g. Missed/Incoming/Outgoing).
+     */
+    fun recordWhatsAppCallEnd(caller: String, startTime: Long, duration: Long, type: Int): Long {
+        val cleanCaller = caller.trim().ifEmpty { "WhatsApp Call" }
+        return try {
+            val db = writableDatabase
+            val minDate = startTime - 60_000L
+            val maxDate = startTime + 3_600_000L
+            var existingId = -1L
+
+            db.query(
+                TABLE_CALL_RECORDS,
+                arrayOf(COL_ID),
+                "$COL_NUMBER = ? AND $COL_IS_WHATSAPP = 1 AND $COL_DATE >= ? AND $COL_DATE <= ?",
+                arrayOf(cleanCaller, minDate.toString(), maxDate.toString()),
+                null,
+                null,
+                "$COL_DATE DESC LIMIT 1"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    existingId = cursor.getLong(0)
+                }
+            }
+
+            if (existingId > 0) {
+                val values = ContentValues().apply {
+                    put(COL_DURATION, duration)
+                    put(COL_TYPE, type)
+                }
+                db.update(TABLE_CALL_RECORDS, values, "$COL_ID = ?", arrayOf(existingId.toString()))
+                Log.d(TAG, "WhatsApp call end updated: id=$existingId, caller=$cleanCaller, duration=$duration, type=$type")
+                existingId
+            } else {
+                val resolvedName = resolveContactName(context, cleanCaller) ?: cleanCaller
+                val values = ContentValues().apply {
+                    put(COL_NUMBER, cleanCaller)
+                    put(COL_NAME, resolvedName)
+                    put(COL_TYPE, type)
+                    put(COL_DATE, startTime)
+                    put(COL_DURATION, duration)
+                    put(COL_IS_WHATSAPP, 1)
+                }
+                val newId = db.insertWithOnConflict(TABLE_CALL_RECORDS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                Log.d(TAG, "WhatsApp call end inserted: id=$newId, caller=$cleanCaller, duration=$duration, type=$type")
+                newId
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed in recordWhatsAppCallEnd: ${e.message}", e)
+            -1L
         }
     }
 }

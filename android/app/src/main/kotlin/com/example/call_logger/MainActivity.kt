@@ -219,6 +219,30 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                "isNotificationListenerEnabled" -> {
+                    result.success(WhatsAppCallNotificationListener.isEnabled(this))
+                }
+
+                "getWhatsAppDetectMode" -> {
+                    result.success(WhatsAppCallNotificationListener.isDetectModeEnabled(this))
+                }
+
+                "setWhatsAppDetectMode" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    WhatsAppCallNotificationListener.setDetectModeEnabled(this, enabled)
+                    result.success(true)
+                }
+
+                "openNotificationListenerSettings" -> {
+                    try {
+                        val intent = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+
                 "pickAudioWithSystemPicker" -> {
                     pendingPickerResult = result
                     try {

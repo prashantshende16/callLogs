@@ -161,6 +161,7 @@ class FirebaseService {
           'longitude': r.longitude,
           'locationName': (r.locationName != null && r.locationName!.trim().isNotEmpty) ? r.locationName!.trim() : null,
           'locationSource': (r.locationSource != null && r.locationSource!.trim().isNotEmpty) ? r.locationSource!.trim() : null,
+          'isWhatsapp': r.isWhatsapp,
           'syncedAt': FieldValue.serverTimestamp(),
         };
 

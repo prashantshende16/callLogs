@@ -20,6 +20,7 @@ class DatabaseHelper {
   static const String colLongitude = 'longitude';
   static const String colLocationName = 'location_name';
   static const String colLocationSource = 'location_source';
+  static const String colIsWhatsapp = 'is_whatsapp';
 
   // Singleton instance
   DatabaseHelper._internal();
@@ -48,6 +49,7 @@ class DatabaseHelper {
           'ALTER TABLE $tableCallRecords ADD COLUMN $colLongitude REAL',
           'ALTER TABLE $tableCallRecords ADD COLUMN $colLocationName TEXT',
           'ALTER TABLE $tableCallRecords ADD COLUMN $colLocationSource TEXT',
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colIsWhatsapp INTEGER NOT NULL DEFAULT 0',
         ]) {
           try {
             await db.execute(sql);
@@ -72,6 +74,7 @@ class DatabaseHelper {
         $colLongitude REAL,
         $colLocationName TEXT,
         $colLocationSource TEXT,
+        $colIsWhatsapp INTEGER NOT NULL DEFAULT 0,
         UNIQUE($colNumber, $colDate) ON CONFLICT REPLACE
       )
     ''');

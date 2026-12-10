@@ -49,9 +49,15 @@ class _PinLockScreenState extends State<PinLockScreen> {
       child: Scaffold(
         backgroundColor: const Color(0xFF0F172A), // Secure dark theme
         body: SafeArea(
-          child: Column(
-            children: [
-              const SizedBox(height: 24),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 12),
               // Optional back button only when changing PIN from settings
               if (_currentMode == PinScreenMode.change)
                 Align(
@@ -81,7 +87,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
                   color: Color(0xFF60A5FA),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
 
               Text(
                 _getTitle(),
@@ -106,11 +112,11 @@ class _PinLockScreenState extends State<PinLockScreen> {
                   textAlign: TextAlign.center,
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 20),
 
               // 4 PIN Dots Indicator
               _buildPinDots(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
               // Error Message
               if (_errorMessage != null)
@@ -133,7 +139,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
 
               // Numeric Keypad
               _buildKeypad(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
 
               // Forgot Password Button (in unlock mode or change step 1)
               if (_currentMode == PinScreenMode.unlock ||
@@ -152,6 +158,11 @@ class _PinLockScreenState extends State<PinLockScreen> {
 
               const SizedBox(height: 20),
             ],
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

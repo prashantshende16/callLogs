@@ -23,7 +23,40 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+  bool _whatsAppDetectMode = true;
+  bool _hasNotificationAccess = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadWhatsAppDetectState();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadWhatsAppDetectState();
+    }
+  }
+
+  Future<void> _loadWhatsAppDetectState() async {
+    final mode = await NativeCallService.getWhatsAppDetectMode();
+    final hasAccess = await NativeCallService.isNotificationListenerEnabled();
+    if (mounted) {
+      setState(() {
+        _whatsAppDetectMode = mode;
+        _hasNotificationAccess = hasAccess;
+      });
+    }
+  }
   Future<void> _exportCsv() async {
     final recordProvider = Provider.of<CallRecordProvider>(context, listen: false);
     if (recordProvider.records.isEmpty) {
@@ -567,6 +600,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
                   onTap: () async {
                     await NativeCallService.openAllFilesAccessSettings();
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A)),
+                  title: const Text('WhatsApp Detect Mode', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Log WhatsApp & WA Business call start and end (Default ON)'),
+                  value: _whatsAppDetectMode,
+                  activeThumbColor: const Color(0xFF16A34A),
+                  onChanged: (val) async {
+                    await NativeCallService.setWhatsAppDetectMode(val);
+                    if (mounted) {
+                      setState(() => _whatsAppDetectMode = val);
+                    }
+                    if (val && !_hasNotificationAccess) {
+                      await NativeCallService.openNotificationListenerSettings();
+                    }
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(
+                    Icons.notifications_active_outlined,
+                    color: _hasNotificationAccess ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+                  ),
+                  title: const Text('WhatsApp Call Notification Access', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    _hasNotificationAccess
+                        ? 'Granted — WhatsApp call notifications enabled'
+                        : 'Not granted — Tap to enable Notification Access',
+                    style: TextStyle(
+                      color: _hasNotificationAccess ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                  onTap: () async {
+                    await NativeCallService.openNotificationListenerSettings();
                   },
                 ),
               ],
