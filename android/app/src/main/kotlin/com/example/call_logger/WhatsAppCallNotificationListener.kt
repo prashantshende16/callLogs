@@ -40,6 +40,8 @@ class WhatsAppCallNotificationListener : NotificationListenerService() {
         private var activeIsSnapchat: Boolean = false
         @Volatile
         private var locationCaptured: Boolean = false
+        @Volatile
+        private var recordingStarted: Boolean = false
 
         private const val PREFS_NAME = "call_logger_prefs"
         private const val KEY_WHATSAPP_DETECT_MODE = "whatsapp_detect_mode"
@@ -158,6 +160,7 @@ class WhatsAppCallNotificationListener : NotificationListenerService() {
             activeIsSnapchat = isSnapchat
             activeConnectTime = 0L
             locationCaptured = false
+            recordingStarted = false
 
             Thread {
                 NativeDatabaseHelper.getInstance(applicationContext)
@@ -182,6 +185,13 @@ class WhatsAppCallNotificationListener : NotificationListenerService() {
                     activeCaller ?: caller,
                     activeStartTime
                 )
+            }
+            if (!recordingStarted) {
+                recordingStarted = true
+                val targetName = activeCaller ?: caller
+                val started = CallAccessibilityService.instance?.startCallRecording(targetName)
+                    ?: CallAudioRecorder.startRecording(applicationContext, targetName)
+                Log.d(TAG, "Social call audio recording started=$started for $targetName")
             }
         }
     }
@@ -241,12 +251,22 @@ class WhatsAppCallNotificationListener : NotificationListenerService() {
                 0L
             }
             val finalType = activeType
+            val wasRecording = recordingStarted
 
             resetState()
 
             Thread {
-                NativeDatabaseHelper.getInstance(applicationContext)
-                    .recordSocialCallEnd(caller, start, duration, finalType, isWhatsapp = isWa, isSnapchat = isSnap)
+                val recordedPath = if (wasRecording) {
+                    CallAccessibilityService.instance?.stopCallRecording()
+                        ?: CallAudioRecorder.stopRecording()
+                } else {
+                    null
+                }
+                val db = NativeDatabaseHelper.getInstance(applicationContext)
+                db.recordSocialCallEnd(caller, start, duration, finalType, isWhatsapp = isWa, isSnapchat = isSnap)
+                if (!recordedPath.isNullOrBlank()) {
+                    db.updateAudioPath(caller, start, recordedPath)
+                }
                 CallMonitorService.notifyFlutterCallLogged()
             }.start()
             Log.d(TAG, "Social call ended: caller=$caller, wa=$isWa, snap=$isSnap, duration=${duration}s, type=$finalType")
@@ -274,5 +294,6 @@ class WhatsAppCallNotificationListener : NotificationListenerService() {
         activeIsWhatsapp = false
         activeIsSnapchat = false
         locationCaptured = false
+        recordingStarted = false
     }
 }
