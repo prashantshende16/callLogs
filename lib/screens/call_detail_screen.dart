@@ -617,6 +617,12 @@ class _CallDetailScreenState extends State<CallDetailScreen> {
                       label: 'WhatsApp Call',
                       value: record.isWhatsapp ? 'Yes' : 'No',
                     ),
+                    const Divider(height: 1),
+                    _buildDetailRow(
+                      icon: Icons.snapchat_rounded,
+                      label: 'Snapchat Call',
+                      value: record.isSnapchat ? 'Yes' : 'No',
+                    ),
                     if (record.id != null) ...[
                       const Divider(height: 1),
                       _buildDetailRow(

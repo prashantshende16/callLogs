@@ -233,6 +233,16 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                "getChatDetectMode" -> {
+                    result.success(WhatsAppCallNotificationListener.isChatDetectModeEnabled(this))
+                }
+
+                "setChatDetectMode" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    WhatsAppCallNotificationListener.setChatDetectModeEnabled(this, enabled)
+                    result.success(true)
+                }
+
                 "openNotificationListenerSettings" -> {
                     try {
                         val intent = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)

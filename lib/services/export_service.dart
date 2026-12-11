@@ -30,6 +30,7 @@ class ExportService {
       'Location Name',
       'Location Source',
       'WhatsApp Call',
+      'Snapchat Call',
       'Logged At (Formatted)',
     ]);
 
@@ -60,6 +61,7 @@ class ExportService {
         r.locationName ?? '',
         r.locationSource ?? '',
         r.isWhatsapp ? 'Yes' : 'No',
+        r.isSnapchat ? 'Yes' : 'No',
         loggedDt,
       ]);
     }

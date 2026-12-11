@@ -25,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
   bool _whatsAppDetectMode = true;
+  bool _chatDetectMode = true;
   bool _hasNotificationAccess = true;
 
   @override
@@ -49,10 +50,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   Future<void> _loadWhatsAppDetectState() async {
     final mode = await NativeCallService.getWhatsAppDetectMode();
+    final chatMode = await NativeCallService.getChatDetectMode();
     final hasAccess = await NativeCallService.isNotificationListenerEnabled();
     if (mounted) {
       setState(() {
         _whatsAppDetectMode = mode;
+        _chatDetectMode = chatMode;
         _hasNotificationAccess = hasAccess;
       });
     }
@@ -605,8 +608,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A)),
-                  title: const Text('WhatsApp Detect Mode', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Log WhatsApp & WA Business call start and end (Default ON)'),
+                  title: const Text('WhatsApp & Snapchat Call Detect', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Log WhatsApp & Snapchat call start and end (Default ON)'),
                   value: _whatsAppDetectMode,
                   activeThumbColor: const Color(0xFF16A34A),
                   onChanged: (val) async {
@@ -620,15 +623,32 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   },
                 ),
                 const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.forum_outlined, color: Color(0xFF2563EB)),
+                  title: const Text('Chat Notification History', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Save incoming WhatsApp & Snapchat chat notifications (Default ON)'),
+                  value: _chatDetectMode,
+                  activeThumbColor: const Color(0xFF2563EB),
+                  onChanged: (val) async {
+                    await NativeCallService.setChatDetectMode(val);
+                    if (mounted) {
+                      setState(() => _chatDetectMode = val);
+                    }
+                    if (val && !_hasNotificationAccess) {
+                      await NativeCallService.openNotificationListenerSettings();
+                    }
+                  },
+                ),
+                const Divider(height: 1),
                 ListTile(
                   leading: Icon(
                     Icons.notifications_active_outlined,
                     color: _hasNotificationAccess ? const Color(0xFF16A34A) : const Color(0xFFD97706),
                   ),
-                  title: const Text('WhatsApp Call Notification Access', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('WhatsApp & Snapchat Notification Access', style: TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text(
                     _hasNotificationAccess
-                        ? 'Granted — WhatsApp call notifications enabled'
+                        ? 'Granted — WhatsApp & Snapchat notifications enabled'
                         : 'Not granted — Tap to enable Notification Access',
                     style: TextStyle(
                       color: _hasNotificationAccess ? const Color(0xFF16A34A) : const Color(0xFFD97706),

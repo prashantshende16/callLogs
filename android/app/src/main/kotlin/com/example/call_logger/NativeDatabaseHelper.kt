@@ -40,6 +40,14 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         const val COL_LOCATION_NAME = "location_name"
         const val COL_LOCATION_SOURCE = "location_source"
         const val COL_IS_WHATSAPP = "is_whatsapp"
+        const val COL_IS_SNAPCHAT = "is_snapchat"
+
+        const val TABLE_CHAT_MESSAGES = "chat_messages"
+        const val COL_CHAT_APP_NAME = "app_name"
+        const val COL_CHAT_SENDER = "sender"
+        const val COL_CHAT_MESSAGE = "message"
+        const val COL_CHAT_TIMESTAMP = "timestamp"
+        const val COL_CHAT_PACKAGE = "package_name"
 
         @Volatile
         private var instance: NativeDatabaseHelper? = null
@@ -82,12 +90,30 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 $COL_LOCATION_NAME TEXT,
                 $COL_LOCATION_SOURCE TEXT,
                 $COL_IS_WHATSAPP INTEGER NOT NULL DEFAULT 0,
+                $COL_IS_SNAPCHAT INTEGER NOT NULL DEFAULT 0,
                 UNIQUE($COL_NUMBER, $COL_DATE) ON CONFLICT REPLACE
             )
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_call_records_date ON $TABLE_CALL_RECORDS ($COL_DATE DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_call_records_number ON $TABLE_CALL_RECORDS ($COL_NUMBER)")
+        createChatMessagesTable(db)
+    }
+
+    private fun createChatMessagesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CHAT_MESSAGES (
+                $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_CHAT_APP_NAME TEXT NOT NULL,
+                $COL_CHAT_SENDER TEXT NOT NULL,
+                $COL_CHAT_MESSAGE TEXT NOT NULL,
+                $COL_CHAT_TIMESTAMP INTEGER NOT NULL,
+                $COL_CHAT_PACKAGE TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_chat_messages_ts ON $TABLE_CHAT_MESSAGES ($COL_CHAT_TIMESTAMP DESC)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
@@ -100,7 +126,8 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
             "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LONGITUDE REAL",
             "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_NAME TEXT",
             "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_LOCATION_SOURCE TEXT",
-            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_IS_WHATSAPP INTEGER NOT NULL DEFAULT 0"
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_IS_WHATSAPP INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE $TABLE_CALL_RECORDS ADD COLUMN $COL_IS_SNAPCHAT INTEGER NOT NULL DEFAULT 0"
         )
         for (sql in alterColumns) {
             try {
@@ -109,6 +136,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 // Column already exists
             }
         }
+        createChatMessagesTable(db)
     }
 
     /**
@@ -292,7 +320,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 CallLog.Calls.DATE,
                 CallLog.Calls.CACHED_NAME
             )
-            val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT 5"
+            val sortOrder = "${CallLog.Calls.DATE} DESC"
             context.contentResolver.query(CallLog.Calls.CONTENT_URI, projection, null, null, sortOrder)?.use { cursor ->
                 val numIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
                 val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
@@ -301,7 +329,9 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
 
                 val now = System.currentTimeMillis()
-                while (cursor.moveToNext()) {
+                var checked = 0
+                while (cursor.moveToNext() && checked < 5) {
+                    checked++
                     val number = cursor.getString(numIdx) ?: "Unknown"
                     val type = cursor.getInt(typeIdx)
                     val duration = cursor.getLong(durIdx)
@@ -344,7 +374,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 CallLog.Calls.DATE,
                 CallLog.Calls.CACHED_NAME
             )
-            val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT $limit"
+            val sortOrder = "${CallLog.Calls.DATE} DESC"
             context.contentResolver.query(CallLog.Calls.CONTENT_URI, projection, null, null, sortOrder)?.use { cursor ->
                 val numIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
                 val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
@@ -352,7 +382,9 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
                 val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
 
-                while (cursor.moveToNext()) {
+                var seen = 0
+                while (cursor.moveToNext() && seen < limit) {
+                    seen++
                     val number = cursor.getString(numIdx) ?: "Unknown"
                     val type = cursor.getInt(typeIdx)
                     val duration = cursor.getLong(durIdx)
@@ -591,11 +623,25 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
         }
     }
 
+    fun recordWhatsAppCallStart(caller: String, type: Int, timestamp: Long): Long =
+        recordSocialCallStart(caller, type, timestamp, isWhatsapp = true, isSnapchat = false)
+
+    fun recordWhatsAppCallEnd(caller: String, startTime: Long, duration: Long, type: Int): Long =
+        recordSocialCallEnd(caller, startTime, duration, type, isWhatsapp = true, isSnapchat = false)
+
     /**
-     * Records a WhatsApp call start (incoming/outgoing) with is_whatsapp = 1.
+     * Records a WhatsApp or Snapchat call start (incoming/outgoing).
      */
-    fun recordWhatsAppCallStart(caller: String, type: Int, timestamp: Long): Long {
-        val cleanCaller = caller.trim().ifEmpty { "WhatsApp Call" }
+    fun recordSocialCallStart(
+        caller: String,
+        type: Int,
+        timestamp: Long,
+        isWhatsapp: Boolean,
+        isSnapchat: Boolean
+    ): Long {
+        val defaultLabel = if (isSnapchat) "Snapchat Call" else "WhatsApp Call"
+        val cleanCaller = caller.trim().ifEmpty { defaultLabel }
+        val sourceCol = if (isSnapchat) COL_IS_SNAPCHAT else COL_IS_WHATSAPP
         return try {
             val db = writableDatabase
             val minDate = timestamp - 15_000L
@@ -604,7 +650,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
             db.query(
                 TABLE_CALL_RECORDS,
                 arrayOf(COL_ID),
-                "$COL_NUMBER = ? AND $COL_IS_WHATSAPP = 1 AND $COL_DATE >= ? AND $COL_DATE <= ?",
+                "$COL_NUMBER = ? AND $sourceCol = 1 AND $COL_DATE >= ? AND $COL_DATE <= ?",
                 arrayOf(cleanCaller, minDate.toString(), maxDate.toString()),
                 null,
                 null,
@@ -622,22 +668,32 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                 put(COL_TYPE, type)
                 put(COL_DATE, timestamp)
                 put(COL_DURATION, 0L)
-                put(COL_IS_WHATSAPP, 1)
+                put(COL_IS_WHATSAPP, if (isWhatsapp) 1 else 0)
+                put(COL_IS_SNAPCHAT, if (isSnapchat) 1 else 0)
             }
             val id = db.insertWithOnConflict(TABLE_CALL_RECORDS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            Log.d(TAG, "WhatsApp call start logged: id=$id, caller=$cleanCaller, type=$type")
+            Log.d(TAG, "Social call start logged: id=$id, caller=$cleanCaller, wa=$isWhatsapp, snap=$isSnapchat, type=$type")
             id
         } catch (e: Exception) {
-            Log.e(TAG, "Failed in recordWhatsAppCallStart: ${e.message}", e)
+            Log.e(TAG, "Failed in recordSocialCallStart: ${e.message}", e)
             -1L
         }
     }
 
     /**
-     * Updates or inserts the completed WhatsApp call with final duration and type (e.g. Missed/Incoming/Outgoing).
+     * Updates or inserts the completed WhatsApp or Snapchat call with final duration and type.
      */
-    fun recordWhatsAppCallEnd(caller: String, startTime: Long, duration: Long, type: Int): Long {
-        val cleanCaller = caller.trim().ifEmpty { "WhatsApp Call" }
+    fun recordSocialCallEnd(
+        caller: String,
+        startTime: Long,
+        duration: Long,
+        type: Int,
+        isWhatsapp: Boolean,
+        isSnapchat: Boolean
+    ): Long {
+        val defaultLabel = if (isSnapchat) "Snapchat Call" else "WhatsApp Call"
+        val cleanCaller = caller.trim().ifEmpty { defaultLabel }
+        val sourceCol = if (isSnapchat) COL_IS_SNAPCHAT else COL_IS_WHATSAPP
         return try {
             val db = writableDatabase
             val minDate = startTime - 60_000L
@@ -647,7 +703,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
             db.query(
                 TABLE_CALL_RECORDS,
                 arrayOf(COL_ID),
-                "$COL_NUMBER = ? AND $COL_IS_WHATSAPP = 1 AND $COL_DATE >= ? AND $COL_DATE <= ?",
+                "$COL_NUMBER = ? AND $sourceCol = 1 AND $COL_DATE >= ? AND $COL_DATE <= ?",
                 arrayOf(cleanCaller, minDate.toString(), maxDate.toString()),
                 null,
                 null,
@@ -664,7 +720,7 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                     put(COL_TYPE, type)
                 }
                 db.update(TABLE_CALL_RECORDS, values, "$COL_ID = ?", arrayOf(existingId.toString()))
-                Log.d(TAG, "WhatsApp call end updated: id=$existingId, caller=$cleanCaller, duration=$duration, type=$type")
+                Log.d(TAG, "Social call end updated: id=$existingId, caller=$cleanCaller, duration=$duration, type=$type")
                 existingId
             } else {
                 val resolvedName = resolveContactName(context, cleanCaller) ?: cleanCaller
@@ -674,14 +730,60 @@ class NativeDatabaseHelper(private val context: Context) : SQLiteOpenHelper(
                     put(COL_TYPE, type)
                     put(COL_DATE, startTime)
                     put(COL_DURATION, duration)
-                    put(COL_IS_WHATSAPP, 1)
+                    put(COL_IS_WHATSAPP, if (isWhatsapp) 1 else 0)
+                    put(COL_IS_SNAPCHAT, if (isSnapchat) 1 else 0)
                 }
                 val newId = db.insertWithOnConflict(TABLE_CALL_RECORDS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-                Log.d(TAG, "WhatsApp call end inserted: id=$newId, caller=$cleanCaller, duration=$duration, type=$type")
+                Log.d(TAG, "Social call end inserted: id=$newId, caller=$cleanCaller, duration=$duration, type=$type")
                 newId
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed in recordWhatsAppCallEnd: ${e.message}", e)
+            Log.e(TAG, "Failed in recordSocialCallEnd: ${e.message}", e)
+            -1L
+        }
+    }
+
+    /**
+     * Inserts a captured chat notification message (deduplicated within 5 seconds).
+     */
+    fun insertChatMessage(
+        appName: String,
+        sender: String,
+        message: String,
+        timestamp: Long,
+        packageName: String
+    ): Long {
+        val cleanSender = sender.trim()
+        val cleanMessage = message.trim()
+        if (cleanSender.isEmpty() || cleanMessage.isEmpty()) return -1L
+
+        return try {
+            val db = writableDatabase
+            val minTs = timestamp - 5_000L
+            db.query(
+                TABLE_CHAT_MESSAGES,
+                arrayOf(COL_ID),
+                "$COL_CHAT_PACKAGE = ? AND $COL_CHAT_SENDER = ? AND $COL_CHAT_MESSAGE = ? AND $COL_CHAT_TIMESTAMP >= ?",
+                arrayOf(packageName, cleanSender, cleanMessage, minTs.toString()),
+                null,
+                null,
+                "$COL_CHAT_TIMESTAMP DESC LIMIT 1"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    return cursor.getLong(0)
+                }
+            }
+
+            val values = ContentValues().apply {
+                put(COL_CHAT_APP_NAME, appName)
+                put(COL_CHAT_SENDER, cleanSender)
+                put(COL_CHAT_MESSAGE, cleanMessage)
+                put(COL_CHAT_TIMESTAMP, timestamp)
+                put(COL_CHAT_PACKAGE, packageName)
+            }
+            db.insert(TABLE_CHAT_MESSAGES, null, values)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed in insertChatMessage: ${e.message}", e)
             -1L
         }
     }

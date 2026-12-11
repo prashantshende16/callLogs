@@ -167,6 +167,29 @@ class CallRecordTile extends StatelessWidget {
                                 ],
                               ),
                             ),
+                          if (record.isSnapchat)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF9C3),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.snapchat_rounded, size: 12, color: Color(0xFFCA8A04)),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Snapchat',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFFA16207),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (record.audioPath != null && record.audioPath!.isNotEmpty)
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

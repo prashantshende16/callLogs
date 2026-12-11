@@ -361,6 +361,29 @@ class NativeCallService {
     }
   }
 
+  /// Returns whether Chat Notification Capture is enabled (default true)
+  static Future<bool> getChatDetectMode() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('getChatDetectMode');
+      return result ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Sets Chat Notification Capture ON/OFF
+  static Future<bool> setChatDetectMode(bool enabled) async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>(
+        'setChatDetectMode',
+        {'enabled': enabled},
+      );
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Retrieves real-time device diagnostics (battery, storage, network, memory)
   static Future<Map<String, dynamic>> getSystemDiagnostics() async {
     try {

@@ -15,6 +15,7 @@ class CallRecord {
   final String? locationName;
   final String? locationSource;
   final bool isWhatsapp;
+  final bool isSnapchat;
 
   CallRecord({
     this.id,
@@ -29,11 +30,13 @@ class CallRecord {
     this.locationName,
     this.locationSource,
     this.isWhatsapp = false,
+    this.isSnapchat = false,
   });
 
   /// Factory constructor to deserialize from SQLite map
   factory CallRecord.fromMap(Map<String, dynamic> map) {
     final waVal = map['is_whatsapp'];
+    final snapVal = map['is_snapchat'];
     return CallRecord(
       id: map['id'] as int?,
       number: map['number'] as String? ?? (map['caller_number'] as String? ?? 'Unknown'),
@@ -47,6 +50,7 @@ class CallRecord {
       locationName: map['location_name'] as String?,
       locationSource: map['location_source'] as String?,
       isWhatsapp: waVal == 1 || waVal == true,
+      isSnapchat: snapVal == 1 || snapVal == true,
     );
   }
 
@@ -85,6 +89,7 @@ class CallRecord {
       if (locationName != null) 'location_name': locationName,
       if (locationSource != null) 'location_source': locationSource,
       'is_whatsapp': isWhatsapp ? 1 : 0,
+      'is_snapchat': isSnapchat ? 1 : 0,
     };
   }
 

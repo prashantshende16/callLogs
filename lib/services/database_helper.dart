@@ -21,6 +21,14 @@ class DatabaseHelper {
   static const String colLocationName = 'location_name';
   static const String colLocationSource = 'location_source';
   static const String colIsWhatsapp = 'is_whatsapp';
+  static const String colIsSnapchat = 'is_snapchat';
+
+  static const String tableChatMessages = 'chat_messages';
+  static const String colChatAppName = 'app_name';
+  static const String colChatSender = 'sender';
+  static const String colChatMessage = 'message';
+  static const String colChatTimestamp = 'timestamp';
+  static const String colChatPackage = 'package_name';
 
   // Singleton instance
   DatabaseHelper._internal();
@@ -50,11 +58,13 @@ class DatabaseHelper {
           'ALTER TABLE $tableCallRecords ADD COLUMN $colLocationName TEXT',
           'ALTER TABLE $tableCallRecords ADD COLUMN $colLocationSource TEXT',
           'ALTER TABLE $tableCallRecords ADD COLUMN $colIsWhatsapp INTEGER NOT NULL DEFAULT 0',
+          'ALTER TABLE $tableCallRecords ADD COLUMN $colIsSnapchat INTEGER NOT NULL DEFAULT 0',
         ]) {
           try {
             await db.execute(sql);
           } catch (_) {}
         }
+        await _createChatMessagesTable(db);
       },
     );
   }
@@ -75,6 +85,7 @@ class DatabaseHelper {
         $colLocationName TEXT,
         $colLocationSource TEXT,
         $colIsWhatsapp INTEGER NOT NULL DEFAULT 0,
+        $colIsSnapchat INTEGER NOT NULL DEFAULT 0,
         UNIQUE($colNumber, $colDate) ON CONFLICT REPLACE
       )
     ''');
@@ -84,6 +95,23 @@ class DatabaseHelper {
     );
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_call_records_number ON $tableCallRecords ($colNumber)',
+    );
+    await _createChatMessagesTable(db);
+  }
+
+  Future<void> _createChatMessagesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableChatMessages (
+        $colId INTEGER PRIMARY KEY AUTOINCREMENT,
+        $colChatAppName TEXT NOT NULL,
+        $colChatSender TEXT NOT NULL,
+        $colChatMessage TEXT NOT NULL,
+        $colChatTimestamp INTEGER NOT NULL,
+        $colChatPackage TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_chat_messages_ts ON $tableChatMessages ($colChatTimestamp DESC)',
     );
   }
 
@@ -215,5 +243,40 @@ class DatabaseHelper {
   // Compatibility helper
   Future<int> purgeUnknownPlaceholders() async {
     return 0; // Not needed in Call Log Keeper
+  }
+
+  /// Fetches captured chat notification messages ordered newest first
+  Future<List<Map<String, dynamic>>> getChatMessages({String? appFilter}) async {
+    final db = await database;
+    if (appFilter != null && appFilter != 'All') {
+      return await db.query(
+        tableChatMessages,
+        where: '$colChatAppName LIKE ?',
+        whereArgs: ['%$appFilter%'],
+        orderBy: '$colChatTimestamp DESC',
+        limit: 500,
+      );
+    }
+    return await db.query(
+      tableChatMessages,
+      orderBy: '$colChatTimestamp DESC',
+      limit: 500,
+    );
+  }
+
+  /// Deletes a single chat notification message by ID
+  Future<int> deleteChatMessage(int id) async {
+    final db = await database;
+    return await db.delete(
+      tableChatMessages,
+      where: '$colId = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Clears all captured chat notification messages
+  Future<int> clearChatMessages() async {
+    final db = await database;
+    return await db.delete(tableChatMessages);
   }
 }

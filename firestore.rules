@@ -39,6 +39,7 @@ service cloud.firestore {
     //   - locationName: string | null (optional/nullable, 0..500 chars)
     //   - locationSource: string | null (optional/nullable, 0..100 chars)
     //   - isWhatsapp: bool | null (optional/nullable)
+    //   - isSnapchat: bool | null (optional/nullable)
     //   - syncedAt: timestamp (required)
     //
     // ===============================================================
@@ -165,6 +166,7 @@ service cloud.firestore {
         'locationName',
         'locationSource',
         'isWhatsapp',
+        'isSnapchat',
         'syncedAt'
       ];
       let validCallTypes = [
@@ -190,6 +192,7 @@ service cloud.firestore {
         isValidOptionalNullableString(data, 'locationName', 0, 500) &&
         isValidOptionalNullableString(data, 'locationSource', 0, 100) &&
         (!('isWhatsapp' in data) || data.isWhatsapp == null || data.isWhatsapp is bool) &&
+        (!('isSnapchat' in data) || data.isSnapchat == null || data.isSnapchat is bool) &&
         data.syncedAt is timestamp;
     }
 

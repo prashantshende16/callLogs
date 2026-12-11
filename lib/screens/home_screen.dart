@@ -9,6 +9,7 @@ import '../widgets/filter_sheet.dart';
 import '../widgets/search_bar_widget.dart';
 import '../services/native_call_service.dart';
 import 'settings_screen.dart';
+import 'chat_messages_screen.dart';
 
 /// HomeScreen renders the transparent call records list, stats bar, search & filter controls.
 class HomeScreen extends StatefulWidget {
@@ -236,11 +237,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+            tooltip: 'Notification Chats',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ChatMessagesScreen()),
+              );
+            },
+          ),
+          const SizedBox(width: 2),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             icon: const Icon(Icons.settings_outlined, size: 20),
             tooltip: 'Settings',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              );
+            },
+          ),
+          const SizedBox(width: 2),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+            tooltip: 'Notification Chats',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ChatMessagesScreen()),
               );
             },
           ),
